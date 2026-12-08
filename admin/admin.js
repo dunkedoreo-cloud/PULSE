@@ -5,7 +5,7 @@ const pendingApps = () => DB.data.applications.filter(a => a.status === 'Pending
 function allUsers() {
   const d = DB.data;
   return {
-    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', detail: `${s.grade} · ${s.section}`, status: s.status })),
+    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', detail: `${s.grade} · ${s.section} · ${s.email}`, status: s.status })),
     teachers: d.teachers.map(t => ({ id: t.id, name: t.name, role: 'Teacher', detail: `${t.dept}${t.advisory ? ' · Adviser ' + t.advisory : ''}`, status: t.status })),
     admins: d.admins.map(a => ({ id: a.id, name: a.name, role: 'Administrator', detail: a.title, status: a.status })),
   };
@@ -148,7 +148,7 @@ function userModal() {
     <label class="field">Role<select class="input" id="nu-role" onchange="document.getElementById('nu-extra').innerHTML=nuExtra(this.value)"><option>Student</option><option>Teacher</option></select></label>
     <label class="field">Full name<input class="input" id="nu-name" required></label>
     <div id="nu-extra">${nuExtra('Student')}</div>
-    <div class="alert alert-info">${icon('key')}<span>A temporary password is generated and shown once. The user changes it on first sign-in.</span></div>`,
+    <div class="alert alert-info">${icon('key')}<span>Students get a university email and set their own password. Teachers get a temporary password, shown once.</span></div>`,
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="addUser()">Create account</button>`);
 }
 function nuExtra(role) {
@@ -166,14 +166,19 @@ function addUser() {
   const pw = Math.random().toString(36).slice(2, 10);
   if (role === 'Student') {
     const sec = document.getElementById('nu-sec').value, ref = DB.sectionStudents(sec)[0];
-    DB.data.students.push({ id, password: pw, name, grade: ref.grade, section: sec, strand: ref.strand, status: 'Pending', email: '', guardian: '', attendance: { days: 0, present: 0, absent: 0, tardy: 0 }, assessment: ref.assessment, payments: [] });
+    if (DB.studentByEmail(emailFor(name, DB.school.domain))) return Portal.toast('A student with that university email already exists.');
+    DB.data.students.push({ id, name, grade: ref.grade, section: sec, strand: ref.strand, status: 'Pending', email: emailFor(name, DB.school.domain), guardian: '', attendance: { days: 0, present: 0, absent: 0, tardy: 0 }, assessment: ref.assessment, payments: [] });
   } else {
     DB.data.teachers.push({ id, password: pw, name, dept: document.getElementById('nu-dept').value.trim() || '—', advisory: '', status: 'Active' });
   }
   log(`created ${role.toLowerCase()} account ${id}`);
   DB.save();
-  Portal.modal('Account created', `<p><b>${esc(name)}</b> can now sign in at the <b>/${role === 'Student' ? 'student' : 'teacher'}/</b> portal.</p>
-    <dl class="kv"><dt>ID</dt><dd class="num">${esc(id)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`, `<button class="btn btn-primary" onclick="Portal.closeModal();Portal.refresh()">Done</button>`);
+  const st = role === 'Student' && DB.student(id);
+  Portal.modal('Account created', st
+    ? `<p><b>${esc(name)}</b> sets up their own password at the <b>/student/</b> portal using their university email and LRN.</p>
+       <dl class="kv"><dt>University email</dt><dd>${esc(st.email)}</dd><dt>LRN</dt><dd class="num">${esc(id)}</dd></dl>`
+    : `<p><b>${esc(name)}</b> can now sign in at the <b>/teacher/</b> portal.</p>
+       <dl class="kv"><dt>Employee ID</dt><dd class="num">${esc(id)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`, `<button class="btn btn-primary" onclick="Portal.closeModal();Portal.refresh()">Done</button>`);
 }
 
 function annModal() {

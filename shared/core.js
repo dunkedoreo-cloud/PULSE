@@ -2,28 +2,54 @@
 // Each portal only reads its own session key and only checks its own user table, so a student
 // account cannot sign in to the teacher or admin portal. shortcut: this is client-side only, real
 // isolation comes from server auth + row-level security in the database step.
+const PULSE_MEANING = 'Portal for University Learners, Staff & Educators';
+
+// Password rules for accounts people set up themselves.
+const PW_RULES = [[p => p.length >= 8, 'At least 8 characters'], [p => /[A-Za-z]/.test(p) && /\d/.test(p), 'Letters and numbers'], [p => !/\s/.test(p) && p.length > 0, 'No spaces']];
+
+// SHA-256 so self-chosen passwords are never stored as plain text.
+// shortcut: unsalted client-side hash for the demo; the database step moves this to server auth.
+async function hashPassword(pw) {
+  if (!crypto?.subtle) throw new Error('This browser cannot set passwords securely. Open the portal over https.');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pulse:' + pw));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const Portal = {
   start(cfg) {
     this.cfg = cfg;
-    this.key = 'empowered.session.' + cfg.role;
+    this.key = 'pulse.session.' + cfg.role;
     let id = null;
     try { id = sessionStorage.getItem(this.key); } catch {}
     const user = id && cfg.findUser(id);
-    document.title = `${cfg.title} · EmpowerED`;
+    document.title = `${cfg.title} · PULSE`;
     user ? this.mount(user) : this.renderLogin();
   },
 
-  renderLogin(error = '') {
-    const c = this.cfg;
+  renderLogin(error = '', mode = 'signin') {
+    const c = this.cfg, setup = mode === 'setup';
     document.body.className = 'is-login role-' + c.role;
+    const idField = (value = '') => `
+      <label class="field">
+        <span>${esc(c.idLabel)}</span>
+        <div class="input-wrap">${icon(c.idIcon || 'user')}<input name="userid" required value="${esc(value)}" placeholder="${esc(c.idPlaceholder)}" autocomplete="username" ${c.idType === 'email' ? 'type="email" inputmode="email" autocapitalize="off" spellcheck="false"' : ''}></div>
+        <em class="field-hint" id="id-hint">${esc(c.idHint || '')}</em>
+      </label>`;
+    const pwField = (name, label, ac, ph) => `
+      <label class="field">
+        <span>${label}</span>
+        <div class="input-wrap">${icon('lock')}<input name="${name}" type="password" required placeholder="${ph}" autocomplete="${ac}">
+          <button type="button" class="input-btn pw-toggle" aria-label="Show password">${icon('eye')}</button></div>
+      </label>`;
+
     document.body.innerHTML = `
       <div class="login">
         <section class="login-hero">
           <div class="brand brand-light">
-            <div class="brand-mark">E</div>
-            <div class="brand-text"><b>EmpowerED</b><span>${esc(DB.school.name)}</span></div>
+            <div class="brand-mark">P</div>
+            <div class="brand-text"><b>PULSE</b><span>${esc(PULSE_MEANING)}</span></div>
           </div>
           <div class="login-hero-body">
             <span class="eyebrow">${esc(c.eyebrow)}</span>
@@ -34,50 +60,83 @@ const Portal = {
           <div class="login-hero-foot">${esc(DB.school.year)} · ${esc(DB.school.term)}</div>
         </section>
         <section class="login-panel">
-          <form class="login-form" id="login-form" autocomplete="on">
+          <form class="login-form" id="login-form" autocomplete="on" novalidate>
             <div class="login-head">
-              <span class="role-tag">${icon(c.roleIcon)} ${esc(c.title)}</span>
-              <h2>Sign in</h2>
-              <p class="muted">Use the account issued to you by the school.</p>
+              <h2>${setup ? 'Set up your account' : 'Sign in'}</h2>
+              <p class="muted">${setup ? 'First time here? Confirm who you are, then choose your own password.' : esc(c.signinHint || 'Use the account issued to you by the school.')}</p>
             </div>
             ${error ? `<div class="alert alert-danger">${icon('alert')}<span>${esc(error)}</span></div>` : ''}
-            <label class="field">
-              <span>${esc(c.idLabel)}</span>
-              <div class="input-wrap">${icon('user')}<input name="userid" required placeholder="${esc(c.idPlaceholder)}" autocomplete="username"></div>
-            </label>
-            <label class="field">
-              <span>Password</span>
-              <div class="input-wrap">${icon('lock')}<input name="password" type="password" required placeholder="Enter your password" autocomplete="current-password">
-                <button type="button" class="input-btn" id="pw-toggle" aria-label="Show password">${icon('eye')}</button></div>
-            </label>
-            <div class="login-row">
-              <label class="check"><input type="checkbox" name="remember"> Keep me signed in on this device</label>
-              <button type="button" class="link" onclick="Portal.toast('Ask the registrar to reset your password.')">Forgot password?</button>
-            </div>
-            <button class="btn btn-primary btn-block" type="submit">Sign in ${icon('chevron')}</button>
-            <div class="demo">
-              <span class="muted">Demo accounts</span>
-              <div class="demo-list">${c.demo.map(d => `<button type="button" class="chip" data-id="${esc(d.id)}" data-pw="${esc(d.password)}">${esc(d.label)}</button>`).join('')}</div>
-            </div>
-            <p class="login-foot muted">${icon('shield')} This portal is for ${esc(c.audience)} only. Activity is logged.</p>
+            ${idField(this._lastId)}
+            ${setup ? `
+              <label class="field"><span>${esc(c.setup.verifyLabel)}</span>
+                <div class="input-wrap">${icon('cap')}<input name="verify" required inputmode="numeric" maxlength="12" placeholder="${esc(c.setup.verifyPlaceholder)}" autocomplete="off"></div>
+                <em class="field-hint">${esc(c.setup.verifyHint)}</em></label>
+              ${pwField('password', 'New password', 'new-password', 'At least 8 characters')}
+              <ul class="pw-rules" id="pw-rules">${PW_RULES.map(([, t], i) => `<li data-i="${i}">${icon('check')}${t}</li>`).join('')}</ul>
+              ${pwField('confirm', 'Confirm password', 'new-password', 'Type it again')}
+              <button class="btn btn-primary btn-block" type="submit">Create password and sign in ${icon('chevron')}</button>
+              <p class="login-switch">Already set up? <button type="button" class="link" id="to-signin">Sign in</button></p>`
+            : `
+              ${pwField('password', 'Password', 'current-password', 'Enter your password')}
+              <div class="login-row">
+                <label class="check"><input type="checkbox" name="remember"> Keep me signed in</label>
+                <button type="button" class="link" onclick="Portal.toast('Ask the registrar to reset your password.')">Forgot password?</button>
+              </div>
+              <button class="btn btn-primary btn-block" type="submit">Sign in ${icon('chevron')}</button>
+              ${c.setup ? `<p class="login-switch">First time signing in? <button type="button" class="link" id="to-setup">Set up your password</button></p>` : ''}
+              <div class="demo">
+                <span class="muted">Demo accounts</span>
+                <div class="demo-list">${c.demo.map(d => `<button type="button" class="chip" data-id="${esc(d.id)}" data-pw="${esc(d.password)}">${esc(d.label)}</button>`).join('')}</div>
+              </div>`}
+            <p class="login-foot muted">${icon('shield')} For ${esc(c.audience)} only. Activity is logged.</p>
           </form>
         </section>
       </div>`;
 
     const form = document.getElementById('login-form');
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      const user = c.authenticate(form.userid.value.trim(), form.password.value);
-      if (!user) return this.renderLogin(`That ${c.idLabel.toLowerCase()} and password do not match a ${c.audience.replace(/s$/, '')} account.`);
-      try { sessionStorage.setItem(this.key, user.id); } catch {}
-      this.mount(user);
+    const idOk = v => !c.idPattern || c.idPattern.test(v);
+    form.userid.addEventListener('input', () => {
+      const v = form.userid.value.trim(), bad = v.includes('@') && !idOk(v);
+      const hint = document.getElementById('id-hint');
+      hint.textContent = bad ? c.idError : (c.idHint || '');
+      hint.classList.toggle('bad', bad);
     });
-    document.getElementById('pw-toggle').onclick = e => {
-      const pw = form.password, show = pw.type === 'password';
+    form.querySelectorAll('.pw-toggle').forEach(btn => btn.onclick = () => {
+      const pw = btn.previousElementSibling, show = pw.type === 'password';
       pw.type = show ? 'text' : 'password';
-      e.currentTarget.innerHTML = icon(show ? 'eyeOff' : 'eye');
-    };
+      btn.innerHTML = icon(show ? 'eyeOff' : 'eye');
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+    document.getElementById('to-setup')?.addEventListener('click', () => { this._lastId = form.userid.value.trim(); this.renderLogin('', 'setup'); });
+    document.getElementById('to-signin')?.addEventListener('click', () => { this._lastId = form.userid.value.trim(); this.renderLogin(); });
     form.querySelectorAll('.chip').forEach(b => b.onclick = () => { form.userid.value = b.dataset.id; form.password.value = b.dataset.pw; });
+    if (setup) form.password.addEventListener('input', () => PW_RULES.forEach(([test], i) => form.querySelector(`[data-i="${i}"]`).classList.toggle('ok', test(form.password.value))));
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const raw = form.userid.value.trim(), id = c.idType === 'email' ? raw.toLowerCase() : raw;
+      this._lastId = form.userid.value.trim();
+      if (!id) return this.renderLogin(`Enter your ${c.idLabel.toLowerCase()}.`, mode);
+      if (!idOk(id)) return this.renderLogin(c.idError, mode);
+      try {
+        let user;
+        if (setup) {
+          const pw = form.password.value;
+          if (!PW_RULES.every(([test]) => test(pw))) return this.renderLogin('Your password does not meet all the rules yet.', mode);
+          if (pw !== form.confirm.value) return this.renderLogin('The two passwords do not match.', mode);
+          user = await c.setup.create(id, form.verify.value.trim(), pw);
+        } else {
+          user = await c.authenticate(id, form.password.value);
+          if (!user) throw new Error(`That ${c.idLabel.toLowerCase()} and password do not match a ${c.audience.replace(/s$/, '')} account.`);
+        }
+        try { sessionStorage.setItem(this.key, user.id); } catch {}
+        this._lastId = '';
+        this.mount(user);
+        if (setup) this.toast('Password created. Welcome to PULSE.');
+      } catch (err) {
+        this.renderLogin(err.message, mode);
+      }
+    });
   },
 
   mount(user) {
@@ -95,8 +154,8 @@ const Portal = {
       <div class="app">
         <aside class="sidebar" id="sidebar">
           <div class="brand">
-            <div class="brand-mark">E</div>
-            <div class="brand-text"><b>EmpowerED</b><span>${esc(c.title)}</span></div>
+            <div class="brand-mark">P</div>
+            <div class="brand-text"><b>PULSE</b><span>${esc(c.title)}</span></div>
           </div>
           <nav class="nav">${nav}</nav>
           <div class="sidebar-foot">
@@ -116,7 +175,7 @@ const Portal = {
             <div class="user-chip"><div class="avatar sm">${esc(initials(user.name))}</div><span>${esc(user.name.split(' ').slice(0, 2).join(' '))}</span></div>
           </header>
           <main class="content" id="view"></main>
-          <footer class="foot">${esc(DB.school.name)} · EmpowerED ${esc(c.title)}</footer>
+          <footer class="foot">PULSE · ${esc(PULSE_MEANING)} · ${esc(DB.school.name)}</footer>
         </div>
       </div>
       <div class="toast-wrap" id="toasts"></div>`;

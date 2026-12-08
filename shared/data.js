@@ -1,6 +1,13 @@
 // Mock data shared by the three portals.
 // shortcut: lives in localStorage with plain-text demo passwords; replace with the real database + server auth in the database step.
-const DB_KEY = 'empowered.db.v1';
+const DB_KEY = 'pulse.db.v2';
+
+// firstname.lastname@domain, e.g. 'Juan Miguel A. Dela Cruz' -> juan.delacruz@...
+function emailFor(name, domain) {
+  const w = name.split(' '), mi = w.findIndex(x => /^[A-Z]\.$/.test(x));
+  const last = (mi >= 0 ? w.slice(mi + 1) : w.slice(-1)).join('');
+  return `${w[0]}.${last}`.toLowerCase().replace(/[^a-z.]/g, '') + '@' + domain;
+}
 
 const SEED = (() => {
   const school = {
@@ -10,7 +17,7 @@ const SEED = (() => {
     term: '1st Semester',
     period: '2nd Quarter',
     address: 'Placeholder Street, Sample City',
-    domain: 'northfield.example.edu',
+    domain: 'universityofbohol.edu.ph',
   };
 
   const teachers = [
@@ -49,12 +56,14 @@ const SEED = (() => {
       const g12 = section.startsWith('12');
       const absent = n % 4;
       students.push({
-        id, password: 'student123', name,
+        id, name,
+        // Only the two demo accounts start with a password; everyone else sets one up on first sign-in.
+        ...(n === 1 || n === 11 ? { password: 'student123' } : {}),
         grade: g12 ? 'Grade 12' : 'Grade 10',
         section,
         strand: g12 ? 'STEM' : 'Junior High',
         status: n % 7 === 0 ? 'Pending' : 'Enrolled',
-        email: name.split(' ')[0].toLowerCase() + n + '@' + school.domain,
+        email: emailFor(name, school.domain),
         guardian: 'Parent / Guardian of ' + name.split(' ')[0],
         contact: '0917-' + String(200 + n * 37).padStart(3, '0') + '-' + String(1000 + n * 413).slice(-4),
         address: ['Poblacion I', 'San Isidro', 'Bagong Silang', 'Santa Cruz'][n % 4] + ', Sample City',
@@ -83,7 +92,6 @@ const SEED = (() => {
 
   const events = [
     { date: '2026-12-14', end: '2026-12-17', title: 'Second quarter examinations' },
-    { date: '2026-12-15', title: 'Midterm installment due' },
     { date: '2026-12-20', title: 'Christmas break begins' },
     { date: '2027-01-05', title: 'Classes resume' },
   ];
@@ -112,6 +120,7 @@ const DB = {
   reset() { try { localStorage.removeItem(DB_KEY); } catch {} location.reload(); },
   get school() { return this.data.school; },
   student(id) { return this.data.students.find(s => s.id === id); },
+  studentByEmail(email) { return this.data.students.find(s => s.email.toLowerCase() === email.toLowerCase()); },
   teacher(id) { return this.data.teachers.find(t => t.id === id); },
   subject(code) { return this.data.subjects.find(s => s.code === code); },
   sectionStudents(section) { return this.data.students.filter(s => s.section === section); },

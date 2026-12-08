@@ -40,35 +40,146 @@ function delta(d) {
   return `<span class="delta delta-${tone}">${d > 0 ? icon('trendUp') : d < 0 ? icon('trendDown') : ''}${d > 0 ? '+' : ''}${d}</span>`;
 }
 
-// Fee breakdown and installment plan are derived from the total assessment.
-// shortcut: fixed demo ratios and dates, replace with real fee tables in the database step.
-function feeItems(total) {
-  const parts = [['Tuition fee', .68], ['Laboratory fee', .14], ['Miscellaneous fee', .12]];
-  const items = parts.map(([n, r]) => [n, Math.round(total * r)]);
-  return [...items, ['Activities & publications', total - items.reduce((a, [, v]) => a + v, 0)]];
-}
-function installments(st) {
-  const down = Math.min(5000, st.assessment), rest = st.assessment - down, each = Math.floor(rest / 3);
-  const plan = [['Upon enrollment', '2026-06-10', down], ['Prelim', '2026-09-02', each], ['Midterm', '2026-12-15', each], ['Finals', '2027-03-10', rest - each * 2]];
-  let left = DB.paid(st), nextFound = false;
-  return plan.map(([name, date, amount]) => {
-    const covered = Math.min(amount, Math.max(0, left));
-    left -= amount;
-    let status = covered >= amount ? 'Paid' : daysFrom(date) < 0 ? 'Overdue' : nextFound ? 'Upcoming' : 'Due';
-    if (status === 'Due' || status === 'Overdue') nextFound = true;
-    return { name, date, amount, due: amount - covered, status };
-  });
-}
-console.assert(feeItems(12300).reduce((a, [, v]) => a + v, 0) === 12300, 'fee split must add up');
-console.assert(installments({ assessment: 12300, payments: [{ amount: 8000 }] }).map(i => i.status).join() === 'Paid,Paid,Due,Upcoming', 'installment allocation broken');
-
 function infoRow(ic, label, value) {
   return `<div class="info-row"><span class="info-ic">${icon(ic)}</span><div><span>${esc(label)}</span><b>${value ? esc(value) : '<em class="muted">Not provided</em>'}</b></div></div>`;
 }
+// ---------- Schedule scanning (photo of a printed schedule -> list of subjects) ----------
+const OCR_SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let scanResult = null;
+const norm = t => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const HEADER_WORDS = /^(subject|subjects|description|time|day|days|room|teacher|instructor|schedule|section|units?|code|class schedule|course|adviser|school year|semester|name|lrn|grade|strand)\b/i;
+
+// Same word, or one OCR slip (a letter wrong, missing or extra) in words of 5+ letters.
+function near(a, b) {
+  if (a === b) return true;
+  if (b.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+// Pull subject names out of OCR text: known subjects are matched by name or code (loosely, to survive
+// OCR mistakes); other lines that look like a subject title are kept so the student can review them.
+function parseSchedule(text, catalog) {
+  const found = new Map();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\b\d{1,2}[:.]\d{2}\s*(am|pm)?\b/gi, ' ')
+      .replace(/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|\b(mwf|tth|th|mw)\b/gi, ' ')
+      .replace(/\b(room|rm|lab|bldg|building|avr|gym)\b.*$/i, ' ')
+      .replace(/[|_~=*#@\[\]{}<>]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const n = norm(line);
+    if (n.length < 3) continue;
+    const words = new Set(n.split(' '));
+    const hit = catalog.find(s => {
+      if (words.has(s.code.toLowerCase()) || n.includes(norm(s.name))) return true;
+      const sw = norm(s.name).split(' ').filter(w => w.length > 2);
+      return sw.length && sw.filter(w => [...words].some(x => near(x, w))).length / sw.length >= 0.6;
+    });
+    if (hit) { found.set(hit.code, { name: hit.name, code: hit.code, known: true }); continue; }
+    const title = line.replace(/[^A-Za-z0-9&().,' -]/g, '').replace(/\s+/g, ' ').replace(/^[\s\-.,&]+|[\s\-.,&(]+$/g, '').trim();
+    const letters = (title.match(/[A-Za-z]/g) || []).length;
+    if (title.length >= 4 && title.length <= 60 && letters / title.length > 0.7 && /[A-Za-z]{3}/.test(title) && !HEADER_WORDS.test(title))
+      found.set('x:' + norm(title), { name: title, code: '', known: false });
+  }
+  return [...found.values()];
+}
+console.assert((() => {
+  const cat = [{ code: 'PRECAL', name: 'Pre-Calculus' }, { code: 'PHYS1', name: 'General Physics 1' }];
+  const r = parseSchedule('SUBJECT TIME ROOM\nPre-Calculus 7:30 AM Mon/Wed Science Lab 3\nGeneral Physlcs 1 9:45\nMusic Appreciation 1:00 PM Room 204\n', cat);
+  return r.length === 3 && r[0].code === 'PRECAL' && r[1].code === 'PHYS1' && r[2].name === 'Music Appreciation' && !r[2].known;
+})(), 'parseSchedule broken');
+
+function loadOcr() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = OCR_SRC; s.onload = ok; s.onerror = () => fail(new Error('Could not load the text reader. Check your connection.'));
+    document.head.append(s);
+  });
+}
+
+async function readSchedule(image, onProgress) {
+  await loadOcr();
+  const worker = await Tesseract.createWorker('eng', 1, { logger: m => m.status === 'recognizing text' && onProgress(m.progress) });
+  try { return (await worker.recognize(image)).data.text; } finally { await worker.terminate(); }
+}
+
+function scanModal() {
+  Portal.modal('Scan a class schedule', `
+    <p class="muted">Take a clear photo of your printed class schedule, or upload a screenshot. The subjects are read on this device and are not uploaded.</p>
+    <label class="drop" id="scan-drop">
+      <input type="file" id="scan-file" accept="image/*" capture="environment" onchange="scanPreview(this.files[0])">
+      <span id="scan-pick">${icon('scan')}<b>Choose a photo or take one</b><span class="muted small">JPG or PNG, schedule held flat and well lit</span></span>
+      <img id="scan-img" alt="Selected schedule" hidden>
+    </label>
+    <div id="scan-progress" hidden><div class="bc-row small"><span id="scan-status">Reading…</span><b class="num" id="scan-pct">0%</b></div><div class="bar"><i id="scan-bar" style="width:0%"></i></div></div>`,
+    `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" id="scan-go" onclick="runScan()" disabled>${icon('scan')} Read subjects</button>`);
+}
+function scanPreview(file) {
+  if (!file) return;
+  if (!file.type.startsWith('image/')) return Portal.toast('Choose an image file (JPG or PNG).');
+  const img = document.getElementById('scan-img');
+  img.src = URL.createObjectURL(file); img.hidden = false;
+  document.getElementById('scan-pick').hidden = true;
+  document.getElementById('scan-go').disabled = false;
+}
+async function runScan(image = document.getElementById('scan-file')?.files[0]) {
+  if (!image) return Portal.toast('Choose a photo first.');
+  const go = document.getElementById('scan-go'), prog = document.getElementById('scan-progress');
+  if (go) go.disabled = true;
+  if (prog) prog.hidden = false;
+  const setP = p => { const b = document.getElementById('scan-bar'); if (b) { b.style.width = p * 100 + '%'; document.getElementById('scan-pct').textContent = Math.round(p * 100) + '%'; } };
+  try {
+    const text = await readSchedule(image, setP);
+    const st = Portal.user, mine = DB.studentSubjects(st);
+    const found = parseSchedule(text, DB.data.subjects).map(f => ({ ...f, registered: mine.some(m => m.code === f.code) }));
+    scanResult = { found, missing: mine.filter(m => !found.some(f => f.code === m.code)), date: localStamp() };
+    Portal.closeModal(); Portal.go('schedule'); Portal.refresh();
+    Portal.toast(found.length ? `Found ${found.length} subject${found.length > 1 ? 's' : ''}.` : 'No subjects found. Try a clearer photo.');
+  } catch (e) {
+    Portal.toast(e.message || 'Could not read that photo.');
+    if (go) go.disabled = false;
+  }
+}
+function scanCard() {
+  if (!scanResult) return '';
+  const { found, missing } = scanResult;
+  const list = found.map(f => f.name).join('\n');
+  return `<section class="card scan-card">
+    <div class="card-head"><h2>${icon('scan')} Scanned subjects</h2>
+      <div class="page-actions">${UI.btn('Copy list', 'clipboard', `navigator.clipboard.writeText(${esc(JSON.stringify(list))}).then(() => Portal.toast('Subject list copied.'), () => Portal.toast('Copy is not allowed here.'))`, 'btn-sm')}${UI.btn('Scan again', 'scan', 'scanModal()', 'btn-sm')}<button class="icon-btn" title="Clear results" aria-label="Clear scan results" onclick="scanResult=null;Portal.refresh()">${icon('x')}</button></div></div>
+    ${found.length ? `<ol class="scan-list">${found.map(f => `<li><span class="grow"><b>${esc(f.name)}</b>${f.code ? `<span class="muted small"> · ${esc(f.code)}</span>` : ''}</span>${f.registered ? UI.pill('Registered', 'ok') : f.known ? UI.pill('Other section', 'neutral') : UI.pill('Not in your record', 'warn')}</li>`).join('')}</ol>` : UI.empty('No subjects were recognised. Try a sharper, well-lit photo.')}
+    ${missing.length ? `<div class="alert alert-info">${icon('alert')}<span>Registered but not found in the photo: ${missing.map(m => esc(m.name)).join(', ')}.</span></div>` : found.length ? `<div class="alert alert-ok">${icon('check')}<span>All your registered subjects appear on this schedule.</span></div>` : ''}
+  </section>`;
+}
+
+const UNI_EMAIL = /^[a-z0-9._%+-]+@universityofbohol\.edu\.ph$/i;
+console.assert(UNI_EMAIL.test('juan.delacruz@universityofbohol.edu.ph') && !UNI_EMAIL.test('juan@gmail.com') && !UNI_EMAIL.test('x@universityofbohol.edu.ph.evil.com'), 'email rule broken');
+
+function pwModal() {
+  Portal.modal('Change password', `
+    <label class="field">Current password<input class="input" type="password" id="pw-cur" autocomplete="current-password"></label>
+    <label class="field">New password<input class="input" type="password" id="pw-new" autocomplete="new-password"></label>
+    <ul class="pw-rules">${PW_RULES.map(([, t]) => `<li>${icon('check')}${t}</li>`).join('')}</ul>
+    <label class="field">Confirm new password<input class="input" type="password" id="pw-conf" autocomplete="new-password"></label>`,
+    `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="changePw()">Save password</button>`);
+}
+async function changePw() {
+  const st = Portal.user, cur = document.getElementById('pw-cur').value, pw = document.getElementById('pw-new').value;
+  const ok = st.passwordHash ? st.passwordHash === await hashPassword(cur) : st.password === cur;
+  if (!ok) return Portal.toast('Your current password is not correct.');
+  if (!PW_RULES.every(([t]) => t(pw))) return Portal.toast('The new password must have 8+ characters, letters and numbers, and no spaces.');
+  if (pw !== document.getElementById('pw-conf').value) return Portal.toast('The new passwords do not match.');
+  st.passwordHash = await hashPassword(pw); delete st.password;
+  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Password changed.');
+}
+
 const studentViews = {
   dashboard(st) {
     const pct = (st.attendance.present / st.attendance.days * 100).toFixed(1);
-    const bal = st.assessment - DB.paid(st);
     const subs = DB.studentSubjects(st);
     const ann = DB.data.announcements.filter(a => a.audience !== 'teachers').slice(0, 3);
     return `
@@ -83,7 +194,7 @@ const studentViews = {
       <div class="grid grid-4">
         ${UI.stat('chart', 'General average', generalAverage(st), descriptor(Math.round(generalAverage(st))))}
         ${UI.stat('clock', 'Attendance', pct + '%', `${st.attendance.absent} absent · ${st.attendance.tardy} late`)}
-        ${UI.stat('wallet', 'Balance due', peso(bal), bal > 0 ? 'Next due Dec 15' : 'Fully paid')}
+        ${UI.stat('book', 'Subjects', subs.length, `${subs.filter(s => s.days.includes(today())).length} today`)}
         ${UI.stat('cap', 'Enrollment', esc(st.status), esc(DB.school.term))}
       </div>
       <div class="split mt">
@@ -97,8 +208,8 @@ const studentViews = {
         <div class="stack">
           ${UI.card('Announcements', UI.announcements(ann), `<button class="link" onclick="Portal.go('news')">See all</button>`)}
           ${UI.card('Quick actions', `<div class="grid" style="gap:8px">
-            ${UI.btn('Request a document', 'file', "Portal.go('documents')")}
-            ${UI.btn('Pay balance', 'wallet', "Portal.go('account')")}
+            ${UI.btn('Scan a class schedule', 'scan', "Portal.go('schedule');setTimeout(scanModal)")}
+            ${UI.btn('View my grades', 'chart', "Portal.go('grades')")}
             ${UI.btn('Update my profile', 'user', "Portal.go('profile')")}
           </div>`)}
         </div>
@@ -157,70 +268,14 @@ const studentViews = {
       <p class="muted small mt">Final grade is the average of the quarters encoded so far. Grades are posted by your subject teachers.</p>`;
   },
   schedule(st) {
-    return UI.pageHead('Class schedule', `${esc(st.section)} · ${esc(DB.school.term)}`, UI.btn('Download', 'download', "Portal.toast('Schedule download comes with the database step.')")) +
-      `<section class="card flush"><div class="table-wrap">${timetable(DB.studentSubjects(st), s => s.room)}</div></section>`;
-  },
-
-  account(st) {
-    const paid = DB.paid(st), bal = st.assessment - paid, pct = Math.min(100, paid / st.assessment * 100);
-    const plan = installments(st), next = plan.find(p => p.status === 'Due' || p.status === 'Overdue');
-    const fees = feeItems(st.assessment);
-    const tone = { Paid: 'ok', Due: 'warn', Overdue: 'bad', Upcoming: 'neutral' };
-    return UI.pageHead('Account & payments', `${esc(DB.school.term)} · ${esc(DB.school.year)}`, UI.btn('Statement of account', 'download', "Portal.toast('Statement download comes with the database step.')")) + `
-      <section class="card balance-card">
-        <div class="bc-main">
-          <span class="bc-label">Outstanding balance</span>
-          <b class="bc-amount num">${peso(bal)}</b>
-          <p>${bal <= 0 ? 'Your account is fully paid for this term.' : next ? `Next payment: <b>${peso(next.due)}</b> for ${esc(next.name)}, due <b>${fmtDate(next.date)}</b>${daysFrom(next.date) >= 0 ? ` (in ${daysFrom(next.date)} days)` : ' (overdue)'}` : ''}</p>
-        </div>
-        <div class="bc-progress">
-          <div class="bc-row"><span>Paid</span><b class="num">${peso(paid)}</b></div>
-          <div class="bar gold"><i style="width:${pct}%"></i></div>
-          <div class="bc-row muted small"><span>${pct.toFixed(0)}% of ${peso(st.assessment)}</span><span>${plan.filter(p => p.status === 'Paid').length} of ${plan.length} installments</span></div>
-        </div>
-        <div class="bc-actions">${bal > 0 ? UI.btn('Pay online', 'wallet', 'payModal()', 'btn-primary') : UI.pill('Fully paid', 'ok')}</div>
-      </section>
-
-      <div class="split mt">
-        <div class="stack">
-          ${UI.card('Payment schedule', `<ol class="steps">${plan.map(p => `
-            <li class="step step-${p.status.toLowerCase()}">
-              <span class="step-dot">${p.status === 'Paid' ? icon('check') : ''}</span>
-              <div class="grow"><b>${esc(p.name)}</b><span class="muted small">Due ${fmtDate(p.date)}</span></div>
-              <div class="r"><b class="num">${peso(p.amount)}</b>${p.status !== 'Paid' && p.due < p.amount ? `<span class="muted small num">${peso(p.due)} left</span>` : ''}</div>
-              ${UI.pill(p.status, tone[p.status])}
-            </li>`).join('')}</ol>`)}
-          <section class="card flush">
-            <div class="card-head"><h2>Payment history</h2><span class="muted small">${st.payments.length} payments</span></div>
-            <div class="table-wrap"><table class="table">
-              <thead><tr><th>Date</th><th>Official receipt</th><th>Description</th><th class="r">Amount</th><th></th></tr></thead>
-              <tbody>${st.payments.length ? st.payments.slice().reverse().map(p => `<tr><td class="num">${fmtDate(p.date)}</td><td class="num muted">${esc(p.ref)}</td><td>${esc(p.desc)}</td><td class="r num"><b>${peso(p.amount)}</b></td><td class="r"><button class="icon-btn" title="Download receipt" aria-label="Download receipt ${esc(p.ref)}" onclick="Portal.toast('Receipt ${esc(p.ref)} ready.')">${icon('download')}</button></td></tr>`).join('') : `<tr><td colspan="5">${UI.empty('No payments yet.')}</td></tr>`}</tbody>
-            </table></div>
-          </section>
-        </div>
-        <div class="stack">
-          ${UI.card('Assessment breakdown', `<ul class="fee-list">${fees.map(([n, v]) => `<li><span>${esc(n)}</span><b class="num">${peso(v)}</b></li>`).join('')}
-            <li class="fee-total"><span>Total assessment</span><b class="num">${peso(st.assessment)}</b></li></ul>`)}
-          ${UI.card('Ways to pay', `<div class="stack" style="gap:12px">
-            ${infoRow('wallet', 'Online', 'Pay online button, using your LRN as reference')}
-            ${infoRow('building', 'Cashier', 'Finance office, Mon–Fri, 8:00 AM – 5:00 PM')}
-            ${infoRow('file', 'Bank deposit', 'Upload the deposit slip under Documents')}
-          </div>`)}
-        </div>
-      </div>`;
-  },
-  documents(st) {
-    const reqs = st.requests || [];
-    return UI.pageHead('Document requests', 'Request official school documents') + `
-      <div class="split">
-        ${UI.card('My requests', reqs.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Purpose</th><th>Filed</th><th>Status</th></tr></thead><tbody>
-          ${reqs.map(r => `<tr><td><b>${esc(r.doc)}</b></td><td class="muted">${esc(r.purpose)}</td><td class="num">${fmtDate(r.date)}</td><td>${UI.pill(r.status, 'warn')}</td></tr>`).join('')}</tbody></table></div>` : UI.empty('You have no document requests yet.'), '', 'flush-ish')}
-        ${UI.card('New request', `<form class="stack" style="gap:14px" onsubmit="event.preventDefault();requestDoc(this)">
-          <label class="field">Document<select name="doc" class="input"><option>Report card (Form 138)</option><option>Certificate of enrollment</option><option>Good moral certificate</option><option>Transcript of records</option></select></label>
-          <label class="field">Purpose<textarea name="purpose" required placeholder="e.g. Scholarship application"></textarea></label>
-          <button class="btn btn-primary" type="submit">${icon('upload')} Submit request</button>
-        </form>`)}
-      </div>`;
+    const subs = DB.studentSubjects(st);
+    return UI.pageHead('Class schedule', `${esc(st.section)} · ${esc(DB.school.term)}`, UI.btn('Scan a schedule', 'scan', 'scanModal()', 'btn-primary')) +
+      scanCard() +
+      `<section class="card flush ${scanResult ? 'mt' : ''}"><div class="table-wrap">${timetable(subs, s => s.room)}</div></section>
+      <section class="card flush mt"><div class="card-head"><h2>My subjects</h2><span class="muted small">${subs.length} subjects</span></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Subject</th><th>Teacher</th><th>Days</th><th>Time</th><th>Room</th></tr></thead>
+        <tbody>${subs.map(s => `<tr><td><div class="subj"><b>${esc(s.name)}</b><span>${esc(s.code)}</span></div></td><td class="muted">${esc(DB.teacher(s.teacher).name)}</td><td>${s.days.join(', ')}</td><td class="num">${fmtTime(s.start)} – ${fmtTime(s.end)}</td><td>${esc(s.room)}</td></tr>`).join('')}</tbody></table></div>
+      </section>`;
   },
 
   news() {
@@ -256,7 +311,7 @@ const studentViews = {
   profile(st) {
     const adviser = DB.data.teachers.find(t => t.advisory === st.section)?.name;
     const a = st.attendance, pct = a.days ? a.present / a.days * 100 : 0;
-    return UI.pageHead('My profile', 'Your official school record. Contact the registrar to correct any details.', UI.btn('Request a correction', 'edit', "Portal.go('documents')")) + `
+    return UI.pageHead('My profile', 'Your official school record. Contact the registrar to correct any details.', UI.btn('Request a correction', 'edit', "Portal.toast('Visit or message the registrar to correct your record.')")) + `
       <section class="card profile-head">
         <div class="avatar lg">${esc(initials(st.name))}</div>
         <div class="ph-main">
@@ -267,7 +322,7 @@ const studentViews = {
         <div class="ph-stats">
           <div><span>General average</span><b class="num">${generalAverage(st)}</b></div>
           <div><span>Attendance</span><b class="num">${pct.toFixed(1)}%</b></div>
-          <div><span>Balance</span><b class="num">${peso(st.assessment - DB.paid(st))}</b></div>
+          <div><span>Subjects</span><b class="num">${DB.studentSubjects(st).length}</b></div>
         </div>
       </section>
       <div class="split mt">
@@ -287,57 +342,60 @@ const studentViews = {
             <div class="att-grid"><div><b class="num">${a.present}</b><span>Present</span></div><div><b class="num">${a.absent}</b><span>Absent</span></div><div><b class="num">${a.tardy}</b><span>Late</span></div></div>
             <p class="muted small">${a.days} school days so far this term.</p></div>`)}
           ${UI.card('Account security', `<div class="stack" style="gap:12px">
-            ${infoRow('key', 'Password', 'Set by the school')}
+            ${infoRow('key', 'Password', st.passwordHash ? 'Set by you' : 'Demo password')}
             ${infoRow('shield', 'Signed in on', 'This browser')}
-            <div class="sec-actions">${UI.btn('Change password', 'key', "Portal.toast('Password change connects to the database step.')")}${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>
+            <div class="sec-actions">${UI.btn('Change password', 'key', 'pwModal()')}${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>
           </div>`)}
         </div>
       </div>`;
   },
 };
 
-function payModal() {
-  const st = Portal.user, bal = st.assessment - DB.paid(st);
-  Portal.modal('Pay balance', `
-    <div class="alert alert-info">${icon('shield')}<span>Demo only. No real payment is processed.</span></div>
-    <label class="field">Amount<input class="input" id="pay-amt" type="number" min="1" max="${bal}" value="${bal}"></label>
-    <label class="field">Method<select class="input"><option>Online banking</option><option>E-wallet</option><option>Over the counter</option></select></label>`,
-    `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="pay()">Confirm payment</button>`);
-}
-function pay() {
-  const st = Portal.user, bal = st.assessment - DB.paid(st);
-  const amt = Number(document.getElementById('pay-amt').value);
-  if (!(amt > 0 && amt <= bal)) return Portal.toast(`Enter an amount between 1 and ${bal}.`);
-  st.payments.push({ date: localStamp().slice(0, 10), ref: 'OR-' + Date.now().toString().slice(-6), desc: 'Online payment', amount: amt });
-  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Payment recorded.');
-}
-function requestDoc(form) {
-  const st = Portal.user;
-  (st.requests ||= []).unshift({ doc: form.doc.value, purpose: form.purpose.value, date: localStamp(), status: 'Processing' });
-  DB.save(); Portal.refresh(); Portal.toast('Request submitted to the registrar.');
-}
-
 Portal.start({
   role: 'student',
   title: 'Student Portal',
   eyebrow: 'For enrolled students',
-  tagline: 'Check your grades, class schedule, balance and school announcements in one place.',
-  features: [['chart', 'Quarterly grades and report card'], ['calendar', 'Weekly class schedule'], ['wallet', 'Assessment and payment history'], ['file', 'Online document requests']],
+  tagline: 'Check your grades, class schedule and school announcements in one place.',
+  features: [['chart', 'Quarterly grades and report card'], ['calendar', 'Weekly class schedule'], ['scan', 'Scan a printed schedule into a subject list'], ['megaphone', 'School and class announcements']],
   roleIcon: 'cap',
   audience: 'students',
-  idLabel: 'LRN',
-  idPlaceholder: '12-digit Learner Reference Number',
-  searchHint: 'Search subjects, documents…',
-  demo: [{ id: '109283746501', password: 'student123', label: 'Grade 12 · Juan' }, { id: '109283746511', password: 'student123', label: 'Grade 10 · Maria' }],
+  idLabel: 'University email',
+  idType: 'email',
+  idIcon: 'mail',
+  idPlaceholder: 'juan.delacruz@universityofbohol.edu.ph',
+  idPattern: UNI_EMAIL,
+  idHint: 'Use your @universityofbohol.edu.ph address.',
+  idError: 'Use your university email. It must end with @universityofbohol.edu.ph.',
+  signinHint: 'Sign in with your university email and the password you set.',
+  setup: {
+    verifyLabel: 'LRN',
+    verifyPlaceholder: '12-digit Learner Reference Number',
+    verifyHint: 'Only used once, to confirm the account is yours.',
+    // shortcut: LRN stands in for an emailed verification code until the database step adds real email sending.
+    async create(email, lrn, pw) {
+      const st = DB.studentByEmail(email);
+      if (!st || st.id !== lrn) throw new Error('We could not find a student with that university email and LRN. Check both, or contact the registrar.');
+      if (st.password || st.passwordHash) throw new Error('This account already has a password. Sign in instead, or ask the registrar to reset it.');
+      if (st.status === 'Inactive') throw new Error('This account is inactive. Please contact the registrar.');
+      st.passwordHash = await hashPassword(pw);
+      DB.save();
+      return st;
+    },
+  },
+  searchHint: 'Search subjects, teachers…',
+  demo: [{ id: 'juan.delacruz@universityofbohol.edu.ph', password: 'student123', label: 'Grade 12 · Juan' }, { id: 'maria.santos@universityofbohol.edu.ph', password: 'student123', label: 'Grade 10 · Maria' }],
   findUser: id => DB.student(id),
-  authenticate: (id, pw) => { const s = DB.student(id); return s && s.password === pw && s.status !== 'Inactive' ? s : null; },
+  async authenticate(email, pw) {
+    const s = DB.studentByEmail(email);
+    if (s && !s.password && !s.passwordHash) throw new Error('You have not set a password yet. Choose “Set up your password” below.');
+    if (s?.status === 'Inactive') throw new Error('This account is inactive. Please contact the registrar.');
+    return s && (s.passwordHash ? s.passwordHash === await hashPassword(pw) : s.password === pw) ? s : null;
+  },
   subtitle: s => `${s.grade} · ${s.section}`,
   nav: [
     { id: 'dashboard', label: 'Dashboard', icon: 'home', section: 'Overview' },
     { id: 'grades', label: 'Grades', icon: 'chart', section: 'Academics' },
     { id: 'schedule', label: 'Schedule', icon: 'calendar', section: 'Academics' },
-    { id: 'account', label: 'Account', icon: 'wallet', section: 'Records' },
-    { id: 'documents', label: 'Documents', icon: 'file', section: 'Records' },
     { id: 'news', label: 'Announcements', icon: 'megaphone', section: 'School' },
     { id: 'profile', label: 'Profile', icon: 'user', section: 'School' },
   ],
