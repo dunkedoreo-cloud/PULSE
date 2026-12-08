@@ -47,6 +47,9 @@ const TABLES = [
   // The activity log only grows: new entries (no id yet) are inserted, nothing is changed or removed.
   { name: 'activity', pk: ['id'], insertOnly: true, rows: d => d.activity.filter(a => !a.id).map(a => pick(a, ['date', 'who', 'what'])),
     load: (d, rs) => { d.activity = rs.sort((a, b) => b.id - a.id); } },
+  // Registrar-issued passwords (registrar only; never written from here, only through admin_reset_password).
+  { name: 'issued_passwords', pk: ['email'], insertOnly: true, rows: () => [],
+    load: (d, rs) => { d.issued = Object.fromEntries(rs.map(r => [r.email, r])); } },
   { name: 'attendance_log', pk: ['key'], rows: d => Object.entries(d.attendanceLog).map(([key, log]) => ({ key, log })),
     load: (d, rs) => { d.attendanceLog = Object.fromEntries(rs.map(r => [r.key, r.log])); } },
 ];
@@ -68,7 +71,7 @@ async function fetchAll(t) {
     if (r.data.length < PAGE) return out;
   }
 }
-const emptyData = () => ({ school: structuredClone(SEED.school), terms: [], teachers: [], admins: [], students: [], subjects: [], grades: {}, announcements: [], events: [], applications: [], activity: [], attendanceLog: {} });
+const emptyData = () => ({ school: structuredClone(SEED.school), terms: [], teachers: [], admins: [], students: [], subjects: [], grades: {}, announcements: [], events: [], applications: [], activity: [], attendanceLog: {}, issued: {} });
 
 const Supa = {
   saved: null,

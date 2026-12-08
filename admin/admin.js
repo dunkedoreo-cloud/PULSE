@@ -5,8 +5,8 @@ const pendingApps = () => DB.data.applications.filter(a => a.status === 'Pending
 function allUsers() {
   const d = DB.data;
   return {
-    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', detail: `${s.program} · ${s.year} · ${s.email}`, status: s.status })),
-    teachers: d.teachers.map(t => ({ id: t.id, name: t.name, role: 'Teacher', detail: `${t.dept}${t.advisory ? ' · Adviser ' + t.advisory : ''}`, status: t.status })),
+    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', email: s.email, detail: `${s.program} · ${s.year} · ${s.email}`, status: s.status })),
+    teachers: d.teachers.map(t => ({ id: t.id, name: t.name, role: 'Teacher', email: t.email, detail: `${t.dept}${t.advisory ? ' · Adviser ' + t.advisory : ''}`, status: t.status })),
     admins: d.admins.map(a => ({ id: a.id, name: a.name, role: 'Administrator', detail: a.title, status: a.status })),
   };
 }
@@ -53,11 +53,11 @@ const adminViews = {
           <label class="search">${icon('search')}<input id="user-q" value="${esc(userQuery)}" placeholder="Search name or ID" oninput="userQuery=this.value;Portal.refresh();const i=document.getElementById('user-q');i.focus();i.setSelectionRange(i.value.length,i.value.length)"></label>
         </div>
         <div class="table-wrap"><table class="table">
-          <thead><tr><th>Name</th><th>ID</th><th>Details</th><th>Status</th><th class="r">Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>ID</th><th>Details</th><th>Status</th>${userTab !== 'admins' ? '<th>Password</th>' : ''}<th class="r">Actions</th></tr></thead>
           <tbody>${rows.length ? rows.map(u => `<tr>
             <td><div class="cell-main"><div class="avatar sm">${esc(initials(u.name))}</div><b>${esc(u.name)}</b></div></td>
             <td class="num muted">${esc(u.id)}</td><td>${esc(u.detail)}</td>
-            <td>${UI.pill(u.status, UI.tone(u.status))}</td>
+            <td>${UI.pill(u.status, UI.tone(u.status))}</td>${u.role !== 'Administrator' ? `<td>${pwCell(u)}</td>` : ''}
             <td class="r">${u.role !== 'Administrator' ? `<button class="icon-btn" title="Set password" aria-label="Set password for ${esc(u.name)}" onclick="resetPw('${u.role}','${esc(u.id)}')">${icon('key')}</button>` : ''}${u.role !== 'Administrator' ? UI.btn(u.status === 'Inactive' ? 'Activate' : 'Deactivate', '', `toggleUser('${u.role}','${u.id}')`, 'btn-ghost btn-sm' + (u.status === 'Inactive' ? '' : ' btn-danger')) : ''}</td>
           </tr>`).join('') : `<tr><td colspan="5">${UI.empty('No users match your search.')}</td></tr>`}</tbody>
         </table></div>
@@ -140,6 +140,13 @@ function tempPassword() {
   const rnd = crypto.getRandomValues(new Uint32Array(10));
   return [...rnd].map((n, i) => i < 8 ? 'abcdefghjkmnpqrstuvwxyz'[n % 23] : n % 10).join('');
 }
+// Password column: the password the registrar issued, hidden until clicked. A password the person chose is never shown.
+function pwCell(u) {
+  const p = DB.data.issued[u.email];
+  if (!p) return `<span class="muted small" title="Set by the person; only they know it">Set by user</span>`;
+  return `<button class="pw-reveal" title="Show password" onclick="this.classList.toggle('shown')"><span class="pw-dots">••••••••</span><span class="pw-text num">${esc(p.password)}</span>${icon('eye')}</button>`;
+}
+
 // The registrar sets a new password for a student or teacher: type one, or keep the generated one.
 // Existing passwords cannot be shown: the sign-in service stores only a one-way scramble of them.
 function resetPw(role, id) {
@@ -158,7 +165,7 @@ function resetPw(role, id) {
     if (!PW_RULES.every(([t]) => t(pw))) return Portal.toast('The password must have 8+ characters, letters and numbers, and no spaces.');
     const { error } = await sb.rpc('admin_reset_password', { p_email: rec.email, p_password: pw });
     if (error) return Portal.toast('Not saved: ' + error.message);
-    log(`set a new password for ${rec.name}`); await DB.save();
+    log(`set a new password for ${rec.name}`); await DB.save(); await Supa.loadTables(['issued_passwords']);
     Portal.modal('Password saved', `<p>Give this password to <b>${esc(rec.name)}</b>. They can change it under Profile.</p>
       <dl class="kv"><dt>Sign-in</dt><dd>${esc(role === 'Student' ? rec.email : rec.id)}</dd><dt>Password</dt><dd class="num">${esc(pw)}</dd></dl>`,
       `<button class="btn btn-primary" onclick="Portal.closeModal()">Done</button>`);
@@ -221,7 +228,11 @@ async function addUser() {
   log(`created ${role.toLowerCase()} account ${id}`);
   if (!await DB.save()) return;
   const st = role === 'Student' && DB.student(id);
-  try { await Supa.createLoginFor(st ? st.email : temail, pw, st ? { student_id: id, mode: 'setup' } : { employee_id: id }); }
+  try {
+    await Supa.createLoginFor(st ? st.email : temail, pw, st ? { student_id: id, mode: 'setup' } : { employee_id: id });
+    await sb.rpc('admin_reset_password', { p_email: st ? st.email : temail, p_password: pw }); // records it for the Password column
+    await Supa.loadTables(['issued_passwords']);
+  }
   catch (err) { return Portal.toast(`The ${st ? 'student' : 'faculty'} record was saved, but the login was not created: ${err.message}`); }
   Portal.modal('Account created', st
     ? `<p><b>${esc(name)}</b> can now sign in at the <b>/student/</b> portal.</p>

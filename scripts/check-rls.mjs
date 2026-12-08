@@ -74,5 +74,9 @@ check(!r.ok, 'teacher: cannot reset a student password');
 r = await rest(null, 'POST', 'rpc/admin_reset_password', { p_email: 'juan.delacruz@universityofbohol.edu.ph', p_password: 'hacked1234' });
 check(!r.ok, 'anonymous: cannot reset passwords');
 
+check((await rest(juan, 'GET', 'issued_passwords?select=email')).rows.length === 0, 'student: cannot read issued passwords');
+check((await rest(bautista, 'GET', 'issued_passwords?select=email')).rows.length === 0, 'teacher: cannot read issued passwords');
+check((await rest(null, 'GET', 'issued_passwords?select=email')).rows.length === 0, 'anonymous: cannot read issued passwords');
+
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');
 process.exit(fails ? 1 : 0);

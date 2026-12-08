@@ -681,3 +681,10 @@ html { scroll-behavior: smooth; }
 .table tbody tr:hover td { background: var(--maroon-50); }
 ::selection { background: var(--maroon-100); color: var(--maroon-900); }
 @media (prefers-reduced-motion: reduce) { .card.stat:hover { transform: none; } }
+
+/* Password column (admin Users & access): dots until clicked. */
+.pw-reveal { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.pw-reveal .ic { width: 15px; height: 15px; color: var(--muted); }
+.pw-reveal .pw-text, .pw-reveal.shown .pw-dots { display: none; }
+.pw-reveal.shown .pw-text { display: inline; }
+.pw-reveal:hover { border-color: var(--maroon-100); background: var(--maroon-50); }
