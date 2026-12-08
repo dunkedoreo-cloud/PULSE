@@ -5,7 +5,7 @@ const pendingApps = () => DB.data.applications.filter(a => a.status === 'Pending
 function allUsers() {
   const d = DB.data;
   return {
-    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', email: s.email, detail: `${s.program} · ${s.year} · ${s.email}`, status: s.status })),
+    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', email: s.email, detail: `${s.program} · ${s.year} · ${s.section} · ${s.email}`, status: s.status })),
     teachers: d.teachers.map(t => ({ id: t.id, name: t.name, role: 'Teacher', email: t.email, detail: `${t.dept}${t.advisory ? ' · Adviser ' + t.advisory : ''}`, status: t.status })),
     admins: d.admins.map(a => ({ id: a.id, name: a.name, role: 'Administrator', detail: a.title, status: a.status })),
   };
@@ -13,12 +13,18 @@ function allUsers() {
 
 const adminViews = {
   overview() {
-    const d = DB.data;
-    // shortcut: demo head-counts per year level so the chart reads like a full university; replace with real counts in the database step.
-    const demo = [612, 574, 538, 497, 41];
-    const levels = YEAR_LEVELS.map((y, i) => [y, demo[i] + d.students.filter(s => s.year === y).length]);
-    const max = Math.max(...levels.map(l => l[1]));
-    return UI.pageHead('Overview', `${esc(DB.school.name)} · ${esc(DB.school.year)}`, UI.btn('Add user', 'plus', 'userModal()', 'btn-primary')) + `
+    const d = DB.data, total = d.students.length || 1;
+    // Real head-counts from the database, split into enrolled and not yet enrolled.
+    const levels = YEAR_LEVELS.map(y => { const list = d.students.filter(s => s.year === y); return [y, list.length, list.filter(s => s.status === 'Enrolled').length]; })
+      .filter(([y, n], i) => n || i < 4);
+    const max = Math.max(1, ...levels.map(l => l[1]));
+    const pendingSt = d.students.filter(s => s.status === 'Pending').length, noSection = d.students.filter(s => s.section === 'To be assigned').length;
+    const todo = [
+      ['users', 'Students waiting for approval', pendingSt, "userTab='students';userQuery='Pending';Portal.go('users')"],
+      ['layers', 'Students without a section', noSection, "userTab='students';userQuery='To be assigned';Portal.go('users')"],
+      ['file', 'Enrollment applications to review', pendingApps(), "Portal.go('enrollment')"],
+    ];
+    return UI.pageHead('Overview', `${esc(DB.school.name)} · ${esc(DB.school.year)} · ${esc(DB.school.term)}`, UI.btn('Add user', 'plus', 'userModal()', 'btn-primary')) + `
       <div class="grid grid-4">
         ${UI.stat('users', 'Students', d.students.length, `${d.students.filter(s => s.status === 'Enrolled').length} enrolled`)}
         ${UI.stat('book', 'Teachers', d.teachers.length, `${d.subjects.filter(s => s.term === DB.current).length} classes this semester`)}
@@ -26,8 +32,12 @@ const adminViews = {
         ${UI.stat('layers', 'Programs offered', PROGRAMS.reduce((n, [, l]) => n + l.length, 0), `${PROGRAMS.length} colleges`)}
       </div>
       <div class="split mt">
-        ${UI.card('Enrollment by year level', `<div class="vchart">${levels.map(([y, n]) => `<div><b>${n}</b><i style="height:${n / max * 130}px"></i><span>${y.replace(' Year', '')}</span></div>`).join('')}</div><p class="muted small">5th Year is BS Architecture only.</p>`, UI.pill(DB.school.year, 'brand'))}
-        ${UI.card('Recent activity', `<ul class="list">${d.activity.slice(0, 5).map(a => `<li><div class="avatar sm">${esc(initials(a.who))}</div><div class="grow"><b>${esc(a.who)}</b> <span>${esc(a.what)}</span><div class="muted small">${esc(a.date)}</div></div></li>`).join('')}</ul>`)}
+        <div class="stack">
+          ${UI.card('Enrollment by year level', `<div class="vchart">${levels.map(([y, n, e]) => `<div title="${n} students · ${e} enrolled"><b>${n}</b><i style="height:${Math.max(n ? 6 : 2, n / max * 130)}px"><em style="height:${n ? e / n * 100 : 0}%"></em></i><span>${y.replace(' Year', '')}</span></div>`).join('')}</div>
+            <div class="chart-foot"><span class="key"><i class="k-enrolled"></i>Enrolled</span><span class="key"><i class="k-other"></i>Pending or inactive</span><span class="muted small">${levels.some(([y]) => y === '5th Year') ? '5th Year is BS Architecture only.' : `${Math.round(d.students.filter(s => s.status === 'Enrolled').length / total * 100)}% enrolled overall`}</span></div>`, UI.pill(DB.school.year, 'brand'))}
+          ${UI.card('Needs your attention', `<ul class="list todo">${todo.map(([ic, label, n, go]) => `<li><div class="stat-ic">${icon(ic)}</div><div class="grow"><b>${label}</b><div class="muted small">${n ? `${n} waiting` : 'All clear'}</div></div>${n ? `<button class="btn btn-sm" onclick="${go}">Review</button>` : UI.pill('Done', 'ok')}</li>`).join('')}</ul>`)}
+        </div>
+        ${UI.card('Recent activity', d.activity.length ? `<ul class="list activity">${d.activity.slice(0, 7).map(a => `<li><div class="avatar sm">${esc(initials(a.who))}</div><div class="grow"><b>${esc(a.who)}</b> <span>${esc(a.what)}</span><div class="muted small">${esc(fmtActivity(a.date))}</div></div></li>`).join('')}</ul>` : UI.empty('No activity yet.'))}
       </div>
       <div class="split mt">
         ${UI.card('Applications awaiting review', appTable(d.applications.filter(a => a.status === 'Pending').slice(0, 4)), `<button class="link" onclick="Portal.go('enrollment')">Open enrollment</button>`, 'flush')}
@@ -43,7 +53,7 @@ const adminViews = {
   users() {
     const groups = allUsers();
     const q = userQuery.toLowerCase();
-    const rows = groups[userTab].filter(u => !q || (u.name + u.id + u.detail).toLowerCase().includes(q));
+    const rows = groups[userTab].filter(u => !q || (u.name + u.id + u.detail + u.status).toLowerCase().includes(q));
     const tab = (k, label) => `<button class="${userTab === k ? 'active' : ''}" onclick="userTab='${k}';Portal.refresh()">${label} <span class="muted">${groups[k].length}</span></button>`;
     return UI.pageHead('Users & access', 'Each role signs in through its own portal and cannot open the others', UI.btn('Add user', 'plus', 'userModal()', 'btn-primary')) + `
       <section class="card flush">
@@ -127,6 +137,12 @@ function appTable(list) {
   </tbody></table></div>`;
 }
 
+// "2026-12-08 23:27" -> "Today, 11:27 PM" / "Yesterday, ..." / "Dec 6, 2:22 PM".
+function fmtActivity(stamp) {
+  const [day, time = '00:00'] = String(stamp).split(' '), diff = daysFrom(day);
+  const when = diff === 0 ? 'Today' : diff === -1 ? 'Yesterday' : new Date(day).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' });
+  return `${when}, ${fmtTime(time.slice(0, 5))}`;
+}
 function log(what) { DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: Portal.user.name, what }); }
 
 async function decide(id, status) {
