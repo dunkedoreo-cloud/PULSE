@@ -1,5 +1,3 @@
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-const today = () => DAYS[(new Date().getDay() + 6) % 7] || 'Mon';
 const TERM = DB.school.openTerm; // grading period open for encoding ('midterm' | 'final')
 const TERM_LABEL = TERM === 'final' ? 'Final' : 'Midterm';
 const OTHER = TERM === 'final' ? 'midterm' : 'final';
@@ -93,6 +91,10 @@ const teacherViews = {
           <td class="c"><div class="attend-btns">${['P', 'L', 'A'].map(k => `<button class="${log[st.id] === k ? 'on-' + k : ''}" data-k="${k}" onclick="setMark(this)" aria-label="${k}">${k}</button>`).join('')}</div></td></tr>`).join('')}
         </tbody></table></div>
       </section>`;
+  },
+
+  schedule(t) {
+    return scheduleView(t, `${t.dept} Department`);
   },
 
   advisory(t) {
@@ -197,6 +199,7 @@ Portal.start({
     { id: 'classes', label: 'My classes', icon: 'layers', section: 'Teaching' },
     { id: 'gradebook', label: 'Gradebook', icon: 'clipboard', section: 'Teaching', badge: t => missing(t) || '' },
     { id: 'attendance', label: 'Attendance', icon: 'check', section: 'Teaching' },
+    { id: 'schedule', label: 'Schedule', icon: 'calendar', section: 'Teaching' },
     { id: 'advisory', label: 'Advisory class', icon: 'users', section: 'Teaching' },
     { id: 'news', label: 'Announcements', icon: 'megaphone', section: 'School' },
     { id: 'profile', label: 'Profile', icon: 'user', section: 'School' },
