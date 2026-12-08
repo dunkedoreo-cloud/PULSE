@@ -58,7 +58,7 @@ const adminViews = {
             <td><div class="cell-main"><div class="avatar sm">${esc(initials(u.name))}</div><b>${esc(u.name)}</b></div></td>
             <td class="num muted">${esc(u.id)}</td><td>${esc(u.detail)}</td>
             <td>${UI.pill(u.status, UI.tone(u.status))}</td>
-            <td class="r">${u.role !== 'Administrator' ? `<button class="icon-btn" title="Reset password" aria-label="Reset password for ${esc(u.name)}" onclick="resetPw('${u.role}','${esc(u.id)}')">${icon('key')}</button>` : ''}${u.role !== 'Administrator' ? UI.btn(u.status === 'Inactive' ? 'Activate' : 'Deactivate', '', `toggleUser('${u.role}','${u.id}')`, 'btn-ghost btn-sm' + (u.status === 'Inactive' ? '' : ' btn-danger')) : ''}</td>
+            <td class="r">${u.role !== 'Administrator' ? `<button class="icon-btn" title="Set password" aria-label="Set password for ${esc(u.name)}" onclick="resetPw('${u.role}','${esc(u.id)}')">${icon('key')}</button>` : ''}${u.role !== 'Administrator' ? UI.btn(u.status === 'Inactive' ? 'Activate' : 'Deactivate', '', `toggleUser('${u.role}','${u.id}')`, 'btn-ghost btn-sm' + (u.status === 'Inactive' ? '' : ' btn-danger')) : ''}</td>
           </tr>`).join('') : `<tr><td colspan="5">${UI.empty('No users match your search.')}</td></tr>`}</tbody>
         </table></div>
       </section>`;
@@ -109,6 +109,7 @@ const adminViews = {
           <div class="span-2"><button class="btn btn-primary" type="submit">${icon('check')} Save changes</button></div>
         </form>`)}
         <div class="stack">
+          ${UI.card('Your account', `<p class="muted" style="margin-bottom:12px">Signed in as ${esc(Portal.user.id)} · ${esc(Portal.user.email)}</p>${UI.btn('Change my password', 'key', 'pwModal()')}`)}
           ${UI.card('Portal links', `<ul class="list">
             ${[['Students', 'student', 'cap'], ['Teachers', 'teacher', 'book'], ['Administrators', 'admin', 'shield']].map(([l, p, i]) => `<li><div class="stat-ic">${icon(i)}</div><div class="grow"><b>${l}</b><div class="muted small num">/${p}/</div></div></li>`).join('')}
           </ul><p class="muted small">Share only the matching link with each group. Accounts work only in their own portal.</p>`)}
@@ -139,17 +140,29 @@ function tempPassword() {
   const rnd = crypto.getRandomValues(new Uint32Array(10));
   return [...rnd].map((n, i) => i < 8 ? 'abcdefghjkmnpqrstuvwxyz'[n % 23] : n % 10).join('');
 }
+// The registrar sets a new password for a student or teacher: type one, or keep the generated one.
+// Existing passwords cannot be shown: the sign-in service stores only a one-way scramble of them.
 function resetPw(role, id) {
   const rec = role === 'Student' ? DB.student(id) : DB.teacher(id);
-  Portal.confirm('Reset password?', `${rec.name} gets a new temporary password and their old one stops working.`, 'Reset password', async () => {
-    const pw = tempPassword();
+  Portal.modal(`Set password · ${rec.name}`, `
+    <p class="muted" style="margin-bottom:12px">Their old password stops working as soon as you save. Current passwords cannot be viewed, only replaced.</p>
+    <label class="field">New password
+      <div class="input-wrap">${icon('lock')}<input class="input" id="rp-pw" value="${esc(tempPassword())}" autocomplete="new-password" spellcheck="false">
+        <button type="button" class="input-btn" title="Generate another" aria-label="Generate another password" onclick="const i=document.getElementById('rp-pw');i.value=tempPassword();i.dispatchEvent(new Event('input'))">${icon('activity')}</button></div></label>
+    <ul class="pw-rules" id="rp-rules">${PW_RULES.map(([, t], i) => `<li data-i="${i}">${icon('check')}${t}</li>`).join('')}</ul>`,
+    `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" id="rp-save">Save password</button>`);
+  const input = document.getElementById('rp-pw'), rules = () => PW_RULES.forEach(([t], i) => document.querySelector(`#rp-rules [data-i="${i}"]`).classList.toggle('ok', t(input.value)));
+  input.addEventListener('input', rules); rules();
+  document.getElementById('rp-save').onclick = async () => {
+    const pw = input.value;
+    if (!PW_RULES.every(([t]) => t(pw))) return Portal.toast('The password must have 8+ characters, letters and numbers, and no spaces.');
     const { error } = await sb.rpc('admin_reset_password', { p_email: rec.email, p_password: pw });
-    if (error) return Portal.toast('Not reset: ' + error.message);
-    log(`reset the password of ${rec.name}`); await DB.save();
-    Portal.modal('Password reset', `<p>Give this temporary password to <b>${esc(rec.name)}</b>. They can change it under Profile.</p>
-      <dl class="kv"><dt>Sign-in</dt><dd>${esc(role === 'Student' ? rec.email : rec.id)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`,
+    if (error) return Portal.toast('Not saved: ' + error.message);
+    log(`set a new password for ${rec.name}`); await DB.save();
+    Portal.modal('Password saved', `<p>Give this password to <b>${esc(rec.name)}</b>. They can change it under Profile.</p>
+      <dl class="kv"><dt>Sign-in</dt><dd>${esc(role === 'Student' ? rec.email : rec.id)}</dd><dt>Password</dt><dd class="num">${esc(pw)}</dd></dl>`,
       `<button class="btn btn-primary" onclick="Portal.closeModal()">Done</button>`);
-  });
+  };
 }
 
 async function toggleUser(role, id) {
