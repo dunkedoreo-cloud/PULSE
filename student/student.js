@@ -1,30 +1,4 @@
 let gradeTerm = null, annFilter = 'all';
-const daysFrom = d => Math.round((new Date(d) - new Date(localStamp().slice(0, 10))) / 864e5);
-function infoRow(ic, label, value) {
-  return `<div class="info-row"><span class="info-ic">${icon(ic)}</span><div><span>${esc(label)}</span><b>${value ? esc(value) : '<em class="muted">Not provided</em>'}</b></div></div>`;
-}
-
-const UNI_EMAIL = /^[a-z0-9._%+-]+@universityofbohol\.edu\.ph$/i;
-console.assert(UNI_EMAIL.test('juan.delacruz@universityofbohol.edu.ph') && !UNI_EMAIL.test('juan@gmail.com') && !UNI_EMAIL.test('x@universityofbohol.edu.ph.evil.com'), 'email rule broken');
-
-function pwModal() {
-  Portal.modal('Change password', `
-    <label class="field">Current password<input class="input" type="password" id="pw-cur" autocomplete="current-password"></label>
-    <label class="field">New password<input class="input" type="password" id="pw-new" autocomplete="new-password"></label>
-    <ul class="pw-rules">${PW_RULES.map(([, t]) => `<li>${icon('check')}${t}</li>`).join('')}</ul>
-    <label class="field">Confirm new password<input class="input" type="password" id="pw-conf" autocomplete="new-password"></label>`,
-    `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="changePw()">Save password</button>`);
-}
-async function changePw() {
-  const st = Portal.user, cur = document.getElementById('pw-cur').value, pw = document.getElementById('pw-new').value;
-  const ok = st.passwordHash ? st.passwordHash === await hashPassword(cur) : st.password === cur;
-  if (!ok) return Portal.toast('Your current password is not correct.');
-  if (!PW_RULES.every(([t]) => t(pw))) return Portal.toast('The new password must have 8+ characters, letters and numbers, and no spaces.');
-  if (pw !== document.getElementById('pw-conf').value) return Portal.toast('The new passwords do not match.');
-  st.passwordHash = await hashPassword(pw); delete st.password;
-  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Password changed.');
-}
-
 const studentViews = {
   dashboard(st) {
     const pct = st.attendance.days ? (st.attendance.present / st.attendance.days * 100).toFixed(1) : '—';

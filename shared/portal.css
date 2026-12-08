@@ -594,3 +594,23 @@ html { scroll-behavior: smooth; }
 .field select:disabled, .input:disabled { background: var(--bg); color: var(--muted); cursor: not-allowed; }
 .field select { transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
 .field select:focus { border-color: var(--maroon); outline: 0; box-shadow: 0 0 0 3px var(--maroon-50); }
+
+/* Add class: day picker chips */
+.day-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.day-pick label { position: relative; }
+.day-pick input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.day-pick span { display: inline-grid; place-items: center; min-width: 48px; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; font-size: 13px; font-weight: 600; color: var(--ink); transition: background .18s ease, border-color .18s ease, color .18s ease; }
+.day-pick input:checked + span { background: var(--maroon); border-color: var(--maroon); color: #fff; }
+.day-pick input:focus-visible + span { box-shadow: 0 0 0 3px var(--maroon-50); }
+.class-card .actions { display: flex; align-items: center; gap: 8px; }
+.class-card .actions .icon-btn { margin-left: auto; color: var(--muted); }
+.class-card .actions .icon-btn:hover { color: var(--bad); }
+.ann { position: relative; }
+.ann-del { position: absolute; top: 12px; right: 12px; color: var(--muted); }
+.ann-del:hover { color: var(--bad); }
+.ann:has(.ann-del) .ann-body { padding-right: 28px; }
+.class-card { min-width: 0; }
+.class-card .top > div { min-width: 0; }
+.class-card .top .pill { flex: none; }
+.class-card .actions { flex-wrap: wrap; }
+.class-card .meta span { min-width: 0; overflow-wrap: anywhere; }

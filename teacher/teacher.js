@@ -1,7 +1,7 @@
 const TERM = DB.school.openTerm; // grading period open for encoding ('midterm' | 'final')
 const TERM_LABEL = TERM === 'final' ? 'Final' : 'Midterm';
 const OTHER = TERM === 'final' ? 'midterm' : 'final';
-let gbSubject = null, atSubject = null;
+let gbSubject = null, atSubject = null, tAnnFilter = 'all';
 
 const missing = t => DB.teacherSubjects(t).reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[TERM] !== 'number').length, 0);
 
@@ -40,20 +40,24 @@ const teacherViews = {
   },
 
   classes(t) {
-    return UI.pageHead('My classes', `${esc(DB.school.term)} · ${esc(DB.school.year)}`) + `<div class="grid grid-3">${DB.teacherSubjects(t).map(s => {
+    const subs = DB.teacherSubjects(t);
+    return UI.pageHead('My classes', `${esc(DB.school.term)} · ${esc(DB.school.year)} · ${subs.reduce((a, s) => a + s.units, 0)} units`, UI.btn('Add class', 'plus', 'classModal()', 'btn-primary'))
+      + (subs.length ? '' : UI.card('No classes yet', UI.empty('Add the classes you handle this semester.')))
+      + `<div class="grid grid-3">${subs.map(s => {
       const n = DB.sectionStudents(s.section).length;
       const done = DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[TERM] === 'number').length;
       return `<div class="card class-card">
         <div class="top"><div><h3>${esc(s.name)}</h3><span class="muted small">${esc(s.code)}</span></div>${UI.pill(s.section, 'brand')}</div>
         <div class="meta"><span>${icon('clock')}${s.days.join(', ')} · ${fmtTime(s.start)}–${fmtTime(s.end)}</span><span>${icon('building')}${esc(s.room)}</span><span>${icon('users')}${n} students</span></div>
-        <div><div class="muted small" style="display:flex;justify-content:space-between;margin-bottom:6px"><span>${DB.school.period} grades</span><span class="num">${done}/${n}</span></div><div class="bar"><i style="width:${done / n * 100}%"></i></div></div>
-        <div class="actions">${UI.btn('Gradebook', 'clipboard', `gbSubject='${s.code}';Portal.go('gradebook')`, 'btn-sm')}${UI.btn('Attendance', 'check', `atSubject='${s.code}';Portal.go('attendance')`, 'btn-sm btn-ghost')}</div>
+        <div><div class="muted small" style="display:flex;justify-content:space-between;margin-bottom:6px"><span>${DB.school.period} grades</span><span class="num">${done}/${n}</span></div><div class="bar"><i style="width:${n ? done / n * 100 : 0}%"></i></div></div>
+        <div class="actions">${UI.btn('Gradebook', 'clipboard', `gbSubject='${s.code}';Portal.go('gradebook')`, 'btn-sm')}${UI.btn('Attendance', 'check', `atSubject='${s.code}';Portal.go('attendance')`, 'btn-sm btn-ghost')}${s.addedBy === t.id ? `<button class="icon-btn" title="Remove class" aria-label="Remove ${esc(s.code)}" onclick="removeClass('${esc(s.code)}')">${icon('trash')}</button>` : ''}</div>
       </div>`;
     }).join('')}</div>`;
   },
 
   gradebook(t) {
     const subs = DB.teacherSubjects(t);
+    if (!subs.length) return UI.pageHead('Gradebook') + UI.card('No classes yet', UI.empty('Add a class first under My classes.'));
     const s = DB.subject(gbSubject) && subs.includes(DB.subject(gbSubject)) ? DB.subject(gbSubject) : subs[0];
     gbSubject = s.code;
     const rows = DB.sectionStudents(s.section);
@@ -78,6 +82,7 @@ const teacherViews = {
 
   attendance(t) {
     const subs = DB.teacherSubjects(t);
+    if (!subs.length) return UI.pageHead('Attendance') + UI.card('No classes yet', UI.empty('Add a class first under My classes.'));
     const s = subs.find(x => x.code === atSubject) || subs[0];
     atSubject = s.code;
     const key = s.code + ':' + localStamp().slice(0, 10);
@@ -110,16 +115,76 @@ const teacherViews = {
   },
 
   news(t) {
-    return UI.pageHead('Announcements', 'School notices and posts to your classes', UI.btn('Post to class', 'plus', 'postModal()', 'btn-primary')) +
-      UI.card('All announcements', UI.announcements(DB.feedFor(t)));
+    const all = DB.feedFor(t), mine = a => a.by === t.id || a.author.startsWith(t.name + ' · ');
+    const kind = a => mine(a) ? 'mine' : a.audience === 'teachers' ? 'staff' : 'school';
+    const list = tAnnFilter === 'all' ? all : all.filter(a => kind(a) === tAnnFilter);
+    const isNew = a => daysFrom(a.date) >= -7;
+    const label = { mine: 'My post', staff: 'Faculty only', school: 'School-wide' };
+    const chip = (k, text) => `<button class="${tAnnFilter === k ? 'active' : ''}" onclick="tAnnFilter='${k}';Portal.refresh()">${text} <span class="muted">${k === 'all' ? all.length : all.filter(a => kind(a) === k).length}</span></button>`;
+    const sections = [...new Set(DB.teacherSubjects(t).map(s => s.section))];
+    const events = (DB.data.events || SEED.events).filter(e => daysFrom(e.end || e.date) >= 0);
+    const item = (a, featured) => `
+      <article class="card ann ${featured ? 'ann-featured' : ''}">
+        <div class="feed-date"><b>${new Date(a.date).getDate()}</b><span>${new Date(a.date).toLocaleString('en', { month: 'short' })}</span></div>
+        <div class="ann-body">
+          <div class="ann-tags">${UI.pill(label[kind(a)], kind(a) === 'school' ? 'brand' : 'neutral')}${DB.annSection(a) ? UI.pill(DB.annSection(a)) : ''}${isNew(a) ? UI.pill('New', 'warn') : ''}</div>
+          <h3>${esc(a.title)}</h3>
+          <p>${esc(a.body)}</p>
+          <span class="ann-meta">${icon(mine(a) ? 'book' : 'building')}${esc(a.author)} · ${fmtDate(a.date)}</span>
+        </div>
+        ${mine(a) ? `<button class="icon-btn ann-del" title="Delete post" aria-label="Delete ${esc(a.title)}" onclick="deleteAnn(${a.id})">${icon('trash')}</button>` : ''}
+      </article>`;
+    return UI.pageHead('Announcements', 'School notices and posts to your classes', `<div class="seg">${chip('all', 'All')}${chip('mine', 'My posts')}${chip('school', 'School')}${chip('staff', 'Faculty')}</div>` + UI.btn('Post to class', 'plus', 'postModal()', 'btn-primary')) + `
+      <div class="split">
+        <div class="stack" style="gap:14px">${list.length ? list.map((a, i) => item(a, i === 0)).join('') : UI.card('Nothing here', UI.empty('No announcements in this category yet.'))}</div>
+        <div class="stack">
+          ${UI.card('Post to a section', sections.length ? `<ul class="list">${sections.map(sec => `
+            <li><div class="avatar sm">${icon('users')}</div><div class="grow"><b>${esc(sec)}</b><div class="muted small">${DB.sectionStudents(sec).length} students · ${all.filter(a => mine(a) && DB.annSection(a) === sec).length} posts</div></div>
+              ${UI.btn('Post', 'plus', `postModal('${esc(sec)}')`, 'btn-sm')}</li>`).join('')}</ul>` : UI.empty('Add a class to post to its section.'))}
+          ${UI.card('Upcoming dates', events.length ? `<ul class="events">${events.map(e => `
+            <li><div class="ev-date"><b>${new Date(e.date).getDate()}</b><span>${new Date(e.date).toLocaleString('en', { month: 'short' })}</span></div>
+            <div class="grow"><b>${esc(e.title)}</b><span class="muted small">${e.end ? `${fmtDate(e.date)} – ${fmtDate(e.end)}` : fmtDate(e.date)}</span></div>
+            <span class="muted small num">${daysFrom(e.date) <= 0 ? 'Now' : `${daysFrom(e.date)}d`}</span></li>`).join('')}</ul>` : UI.empty('No upcoming dates.'))}
+        </div>
+      </div>`;
   },
 
   profile(t) {
-    return UI.pageHead('My profile') + `<div class="split">
-      ${UI.card('Faculty information', `<dl class="kv"><dt>Name</dt><dd>${esc(t.name)}</dd><dt>Employee ID</dt><dd class="num">${esc(t.id)}</dd>
-        <dt>Department</dt><dd>${esc(t.dept)}</dd><dt>Advisory</dt><dd>${esc(t.advisory || '—')}</dd><dt>Load</dt><dd>${DB.teacherSubjects(t).length} classes</dd></dl>`)}
-      ${UI.card('Security', `<div class="stack" style="gap:10px">${UI.btn('Change password', 'key', "Portal.toast('Password change connects to the database step.')")}${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>`)}
-    </div>`;
+    const subs = DB.teacherSubjects(t), students = new Set(subs.flatMap(s => DB.sectionStudents(s.section).map(x => x.id))).size;
+    const units = subs.reduce((a, s) => a + s.units, 0);
+    return UI.pageHead('My profile', 'Your faculty record. Contact the registrar or HR to correct any details.') + `
+      <section class="card profile-head">
+        <div class="avatar lg">${esc(initials(t.name))}</div>
+        <div class="ph-main">
+          <h2>${esc(t.name)}</h2>
+          <span class="muted num">Employee ID ${esc(t.id)}</span>
+          <div class="ph-tags">${UI.pill(`${t.dept} Department`, 'brand')}${t.advisory ? UI.pill(`Adviser · ${t.advisory}`) : ''}${UI.pill(t.status, UI.tone(t.status))}</div>
+        </div>
+        <div class="ph-stats">
+          <div><span>Classes</span><b class="num">${subs.length}</b></div>
+          <div><span>Students</span><b class="num">${students}</b></div>
+          <div><span>Teaching units</span><b class="num">${units}</b></div>
+        </div>
+      </section>
+      <div class="split mt">
+        <div class="stack">
+          ${UI.card('Faculty information', `<div class="info-grid">
+            ${infoRow('user', 'Full name', t.name)}${infoRow('file', 'Employee ID', t.id)}
+            ${infoRow('building', 'Department', t.dept)}${infoRow('users', 'Advisory class', t.advisory)}
+            ${infoRow('calendar', 'Academic year', `${DB.school.year} · ${DB.school.term}`)}${infoRow('shield', 'Status', t.status)}
+          </div>`)}
+          ${UI.card('Teaching load', subs.length ? `<ul class="list">${subs.map(s => `
+            <li><div class="time-box">${esc(s.units)}<span>units</span></div>
+              <div class="grow"><b>${esc(s.name)}</b><div class="muted small">${esc(s.code)} · ${esc(s.section)} · ${s.days.join(', ')} ${fmtTime(s.start)}–${fmtTime(s.end)}</div></div></li>`).join('')}</ul>` : UI.empty('No classes yet.'), `<button class="link" onclick="Portal.go('classes')">Manage classes</button>`)}
+        </div>
+        <div class="stack">
+          ${UI.card('Account security', `<div class="stack" style="gap:12px">
+            ${infoRow('key', 'Password', t.passwordHash ? 'Set by you' : 'Issued by the registrar')}
+            ${infoRow('shield', 'Signed in on', 'This browser')}
+            <div class="sec-actions">${UI.btn('Change password', 'key', 'pwModal()')}${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>
+          </div>`)}
+        </div>
+      </div>`;
   },
 };
 
@@ -164,10 +229,10 @@ function saveAttendance() {
   DB.save(); Portal.toast(`Attendance saved for ${Object.keys(log).length} students.`);
 }
 
-function postModal() {
+function postModal(pre = '') {
   const t = Portal.user;
   Portal.modal('Post an announcement', `
-    <label class="field">Send to<select class="input" id="ann-to">${[...new Set(DB.teacherSubjects(t).map(s => s.section))].map(s => `<option>${esc(s)}</option>`).join('')}</select></label>
+    <label class="field">Send to<select class="input" id="ann-to">${[...new Set(DB.teacherSubjects(t).map(s => s.section))].map(s => `<option ${s === pre ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
     <label class="field">Title<input class="input" id="ann-title" maxlength="80"></label>
     <label class="field">Message<textarea id="ann-body" maxlength="600"></textarea></label>`,
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="postAnn()">Post</button>`);
@@ -178,6 +243,76 @@ function postAnn() {
   const section = document.getElementById('ann-to').value;
   DB.data.announcements.unshift({ id: Date.now(), date: localStamp(), audience: 'students', section, by: Portal.user.id, author: `${Portal.user.name} · ${section}`, title, body });
   DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Announcement posted.');
+}
+
+function deleteAnn(id) {
+  Portal.confirm('Delete this post?', 'Students in the section will no longer see it. This cannot be undone.', 'Delete post', () => {
+    DB.data.announcements = DB.data.announcements.filter(a => a.id !== id);
+    DB.save(); Portal.refresh(); Portal.toast('Post deleted.');
+  });
+}
+
+// ---------- Add a class ----------
+const CODE_OK = /^[A-Z]{2,6}\s?-?\d{1,4}[A-Z]?(?: (?:Lec|Lab))?$/i;
+console.assert(CODE_OK.test('ARCH 516') && CODE_OK.test('CS 313A Lab') && CODE_OK.test('GE106') && !CODE_OK.test('hello') && !CODE_OK.test('1234'), 'CODE_OK');
+// Classes in `list` that share a day with `row` and overlap its time.
+const overlaps = (list, row) => list.filter(s => s.days.some(d => row.days.includes(d)) && s.start < row.end && row.start < s.end);
+console.assert(overlaps([{ days: ['Mon'], start: '08:00', end: '09:30' }, { days: ['Tue'], start: '08:00', end: '09:30' }], { days: ['Mon', 'Wed'], start: '09:00', end: '10:00' }).length === 1, 'overlaps');
+
+function classModal() {
+  const t = Portal.user;
+  const secs = [...new Set(DB.data.students.map(s => s.section).filter(s => s && s !== 'To be assigned'))].sort();
+  Portal.modal('Add a class', `
+    <div class="form-grid">
+      <label class="field">Course code<input class="input" id="cl-code" maxlength="16" placeholder="e.g. ARCH 516" autocapitalize="characters"></label>
+      <label class="field">Credit units<input class="input" id="cl-units" type="number" inputmode="numeric" min="1" max="6" step="1" value="3"></label>
+    </div>
+    <label class="field">Course title<input class="input" id="cl-name" maxlength="80" placeholder="e.g. Building Technology 5"></label>
+    <label class="field">Section<select class="input" id="cl-sec">${secs.map(s => `<option ${s === t.advisory ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+      <em class="field-hint">Students in this section see the class on their schedule and grades.</em></label>
+    <div class="field"><span>Days</span><div class="day-pick" id="cl-days">${WEEK.slice(0, 6).map(d => `<label><input type="checkbox" value="${d}"><span>${d}</span></label>`).join('')}</div></div>
+    <div class="form-grid">
+      <label class="field">Starts<input class="input" id="cl-start" type="time" value="08:00" step="900"></label>
+      <label class="field">Ends<input class="input" id="cl-end" type="time" value="09:30" step="900"></label>
+    </div>
+    <label class="field">Room<input class="input" id="cl-room" maxlength="40" placeholder="e.g. Design Studio 3"></label>
+    <div id="cl-error"></div>`,
+    `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveClass()">${icon('plus')} Add class</button>`);
+}
+
+function saveClass() {
+  const t = Portal.user, v = id => document.getElementById(id).value.trim();
+  const fail = msg => { document.getElementById('cl-error').innerHTML = `<div class="alert alert-danger">${icon('alert')}<span>${esc(msg)}</span></div>`; };
+  const code = v('cl-code').replace(/\s+/g, ' ').toUpperCase().replace(/ (LEC|LAB)$/, (_, x) => ' ' + x[0] + x.slice(1).toLowerCase());
+  const units = Number(v('cl-units')), days = [...document.querySelectorAll('#cl-days input:checked')].map(i => i.value);
+  const row = { code, name: v('cl-name'), units, teacher: t.id, section: v('cl-sec'), term: DB.current, days, start: v('cl-start'), end: v('cl-end'), room: v('cl-room'), addedBy: t.id };
+  if (!CODE_OK.test(code)) return fail('Enter a course code like ARCH 516 or CS 313A Lab.');
+  if (row.name.length < 3) return fail('Enter the course title.');
+  if (!Number.isInteger(units) || units < 1 || units > 6) return fail('Credit units must be a whole number from 1 to 6.');
+  if (!row.section) return fail('Choose a section.');
+  if (!days.length) return fail('Pick at least one day.');
+  if (!row.start || !row.end || row.start >= row.end) return fail('The class must end after it starts.');
+  if (row.start < '06:00' || row.end > '22:00') return fail('Classes run between 6:00 AM and 10:00 PM.');
+  // shortcut: course codes are unique per semester because pages look classes up by code; allow the same code in several sections once the database keys classes by id.
+  if (DB.data.subjects.some(s => s.term === DB.current && s.code.toUpperCase() === code.toUpperCase())) return fail(`${code} is already a class this semester.`);
+  const mineClash = overlaps(DB.teacherSubjects(t), row)[0];
+  if (mineClash) return fail(`This overlaps your ${mineClash.code} class (${mineClash.days.join(', ')} ${fmtTime(mineClash.start)}–${fmtTime(mineClash.end)}).`);
+  const secClash = overlaps(DB.studentSubjects({ section: row.section }), row)[0];
+  if (secClash) return fail(`${row.section} already has ${secClash.code} at that time (${secClash.days.join(', ')} ${fmtTime(secClash.start)}–${fmtTime(secClash.end)}).`);
+  DB.data.subjects.push(row);
+  DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: t.name, what: `added ${code} for ${row.section}` });
+  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast(`${code} added. ${row.section} students can now see it.`);
+}
+
+function removeClass(code) {
+  const t = Portal.user, s = DB.teacherSubjects(t).find(x => x.code === code && x.addedBy === t.id);
+  if (!s) return;
+  Portal.confirm(`Remove ${code}?`, `It disappears from ${s.section} schedules, and any grades encoded for it are deleted. This cannot be undone.`, 'Remove class', () => {
+    DB.data.subjects = DB.data.subjects.filter(x => x !== s);
+    for (const g of Object.values(DB.data.grades)) delete g[code];
+    DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: t.name, what: `removed ${code} from ${s.section}` });
+    DB.save(); Portal.refresh(); Portal.toast(`${code} removed.`);
+  });
 }
 
 Portal.start({
@@ -193,7 +328,7 @@ Portal.start({
   searchHint: 'Search students, classes…',
   demo: [{ id: 'T-1001', password: 'teacher123', label: 'Computer Science · Bautista' }, { id: 'T-1002', password: 'teacher123', label: 'Architecture · Alcala' }],
   findUser: id => DB.teacher(id),
-  authenticate: (id, pw) => { const t = DB.teacher(id.toUpperCase()); return t && t.password === pw && t.status === 'Active' ? t : null; },
+  async authenticate(id, pw) { const t = DB.teacher(id.toUpperCase()); return t && t.status === 'Active' && (t.passwordHash ? t.passwordHash === await hashPassword(pw) : t.password === pw) ? t : null; },
   subtitle: t => `${t.dept} · ${t.id}`,
   nav: [
     { id: 'dashboard', label: 'Dashboard', icon: 'home', section: 'Overview' },

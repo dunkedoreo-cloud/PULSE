@@ -325,11 +325,12 @@ const Portal = {
     m.addEventListener('click', e => { if (e.target === m) this.closeModal(); });
     document.body.append(m);
   },
-  // The closing modal loses its id at once, so a modal opened right after never finds the old one.
+  // The closing modal and its fields lose their ids at once, so a modal opened right after never reads the old one.
   closeModal() {
     const m = document.getElementById('modal');
     if (!m) return;
-    m.removeAttribute('id'); m.classList.add('out');
+    m.removeAttribute('id'); m.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    m.classList.add('out'); m.style.pointerEvents = 'none';
     setTimeout(() => m.remove(), 180);
   },
 
@@ -351,3 +352,30 @@ const UI = {
   tone: status => ({ Enrolled: 'ok', Active: 'ok', Approved: 'ok', Paid: 'ok', Pending: 'warn', Declined: 'bad', Inactive: 'bad' }[status] || 'neutral'),
   announcements: list => list.length ? `<ul class="feed">${list.map(a => `<li><div class="feed-date"><b>${new Date(a.date).getDate()}</b><span>${new Date(a.date).toLocaleString('en', { month: 'short' })}</span></div><div><b>${esc(a.title)}</b><p>${esc(a.body)}</p><span class="muted small">${esc(a.author)}</span></div></li>`).join('')}</ul>` : UI.empty('No announcements yet.'),
 };
+
+// Profile helpers and password change, shared by the student and faculty portals.
+const daysFrom = d => Math.round((new Date(d) - new Date(localStamp().slice(0, 10))) / 864e5);
+function infoRow(ic, label, value) {
+  return `<div class="info-row"><span class="info-ic">${icon(ic)}</span><div><span>${esc(label)}</span><b>${value ? esc(value) : '<em class="muted">Not provided</em>'}</b></div></div>`;
+}
+
+const UNI_EMAIL = /^[a-z0-9._%+-]+@universityofbohol\.edu\.ph$/i;
+console.assert(UNI_EMAIL.test('juan.delacruz@universityofbohol.edu.ph') && !UNI_EMAIL.test('juan@gmail.com') && !UNI_EMAIL.test('x@universityofbohol.edu.ph.evil.com'), 'email rule broken');
+
+function pwModal() {
+  Portal.modal('Change password', `
+    <label class="field">Current password<input class="input" type="password" id="pw-cur" autocomplete="current-password"></label>
+    <label class="field">New password<input class="input" type="password" id="pw-new" autocomplete="new-password"></label>
+    <ul class="pw-rules">${PW_RULES.map(([, t]) => `<li>${icon('check')}${t}</li>`).join('')}</ul>
+    <label class="field">Confirm new password<input class="input" type="password" id="pw-conf" autocomplete="new-password"></label>`,
+    `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="changePw()">Save password</button>`);
+}
+async function changePw() {
+  const st = Portal.user, cur = document.getElementById('pw-cur').value, pw = document.getElementById('pw-new').value;
+  const ok = st.passwordHash ? st.passwordHash === await hashPassword(cur) : st.password === cur;
+  if (!ok) return Portal.toast('Your current password is not correct.');
+  if (!PW_RULES.every(([t]) => t(pw))) return Portal.toast('The new password must have 8+ characters, letters and numbers, and no spaces.');
+  if (pw !== document.getElementById('pw-conf').value) return Portal.toast('The new passwords do not match.');
+  st.passwordHash = await hashPassword(pw); delete st.password;
+  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Password changed.');
+}
