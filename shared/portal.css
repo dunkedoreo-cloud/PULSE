@@ -642,3 +642,8 @@ html { scroll-behavior: smooth; }
 @media (min-width: 768px) and (max-width: 1023px) {
   :is(.role-teacher, .role-student) .nav-label { background: rgba(255, 255, 255, .15); }
 }
+
+.back-link { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px -6px; padding: 6px 10px 6px 6px; border: 0; border-radius: 8px; background: none; color: var(--maroon); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.back-link .ic { width: 16px; height: 16px; transform: rotate(180deg); }
+.back-link:hover { background: var(--maroon-50); }
+.back-link:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }

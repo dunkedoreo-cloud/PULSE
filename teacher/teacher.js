@@ -60,11 +60,11 @@ const teacherViews = {
 
   gradebook(t) {
     const subs = DB.teacherSubjects(t);
-    if (!subs.length) return UI.pageHead('Gradebook') + UI.card('No classes yet', UI.empty('Add a class first under My classes.'));
+    if (!subs.length) return backLink() + UI.pageHead('Gradebook') + UI.card('No classes yet', UI.empty('Add a class first under My classes.'));
     const s = DB.subject(gbSubject) && subs.includes(DB.subject(gbSubject)) ? DB.subject(gbSubject) : subs[0];
     gbSubject = s.code;
     const rows = DB.sectionStudents(s.section);
-    return UI.pageHead('Gradebook', `${esc(s.name)} · ${esc(s.section)} · encoding ${DB.school.period}`,
+    return backLink() + UI.pageHead('Gradebook', `${esc(s.name)} · ${esc(s.section)} · encoding ${DB.school.period}`,
       UI.btn('Export', 'download', "Portal.toast('Export comes with the database step.')") + UI.btn('Save grades', 'check', 'saveGrades()', 'btn-primary')) + `
       <section class="card flush">
         <div class="toolbar">${subjectPicker(t, s.code, 'pickGb')}<span class="spacer"></span><span class="muted small">Enter 1.0–5.0 (one decimal). ${OTHER === 'final' ? 'Final opens after midterm.' : 'Midterm is locked.'}</span></div>
@@ -85,12 +85,12 @@ const teacherViews = {
 
   attendance(t) {
     const subs = DB.teacherSubjects(t);
-    if (!subs.length) return UI.pageHead('Attendance') + UI.card('No classes yet', UI.empty('Add a class first under My classes.'));
+    if (!subs.length) return backLink() + UI.pageHead('Attendance') + UI.card('No classes yet', UI.empty('Add a class first under My classes.'));
     const s = subs.find(x => x.code === atSubject) || subs[0];
     atSubject = s.code;
     const key = s.code + ':' + localStamp().slice(0, 10);
     const log = DB.data.attendanceLog[key] || {};
-    return UI.pageHead('Attendance', `${esc(s.name)} · ${esc(s.section)} · ${fmtDate(new Date())}`, UI.btn('Mark all present', 'check', 'markAll()') + UI.btn('Save attendance', 'check', 'saveAttendance()', 'btn-primary')) + `
+    return backLink() + UI.pageHead('Attendance', `${esc(s.name)} · ${esc(s.section)} · ${fmtDate(new Date())}`, UI.btn('Mark all present', 'check', 'markAll()') + UI.btn('Save attendance', 'check', 'saveAttendance()', 'btn-primary')) + `
       <section class="card flush">
         <div class="toolbar">${subjectPicker(t, s.code, 'pickAt')}<span class="spacer"></span><span class="muted small">P present · L late · A absent</span></div>
         <div class="table-wrap"><table class="table" id="at"><thead><tr><th>#</th><th>Student</th><th class="c">Status</th></tr></thead><tbody>

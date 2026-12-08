@@ -261,6 +261,7 @@ const Portal = {
     const c = this.cfg;
     const id = location.hash.slice(1);
     const view = c.nav.find(n => n.id === id) || c.nav[0];
+    if (view.id !== this.cur) { this.prev = this.cur; this.cur = view.id; } // remembered for the back link
     document.querySelectorAll('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.view === view.id));
     document.getElementById('crumb').textContent = view.label;
     c.nav.filter(n => n.badge).forEach(n => { const el = document.querySelector(`[data-badge="${n.id}"]`), v = n.badge(this.user); el.textContent = v; el.hidden = !v; });
@@ -334,6 +335,12 @@ const Portal = {
     this.modal(title, `<p>${esc(text)}</p>`, `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="Portal.closeModal();Portal._onYes()">${esc(label)}</button>`);
   },
 };
+
+// "Back to <page>" link for pages opened from another page (e.g. a class card); uses browser history so scroll and hash stay right.
+function backLink() {
+  const p = Portal.cfg.nav.find(n => n.id === Portal.prev);
+  return p ? `<button class="back-link" onclick="history.back()">${icon('chevron')}<span>Back to ${esc(p.label)}</span></button>` : '';
+}
 
 // Small HTML helpers used by all portals.
 const UI = {
