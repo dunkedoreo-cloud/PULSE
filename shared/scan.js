@@ -255,13 +255,40 @@ function resetSchedule() {
 }
 
 // Schedule page shared by the student and faculty portals.
+// Laptop/tablet: week grid + table. Phone (<768px, via CSS): a day picker with that day's classes, and subject cards.
+let schedDay = null;
 function scheduleView(u, subtitle) {
   const subs = mySchedule(u), scanned = !!u.schedule?.length, t = isTeacher(u);
+  const who = s => (t ? s.section : teacherName(s)) || '';
+  const days = WEEK.filter((d, i) => i < 5 || subs.some(s => s.days.includes(d)));
+  const day = days.includes(schedDay) ? schedDay : days.includes(today()) ? today() : days[0];
+  const ofDay = subs.filter(s => s.days.includes(day)).sort((a, b) => a.start.localeCompare(b.start));
   return UI.pageHead('Class schedule', `${esc(subtitle)} · ${esc(DB.school.term)}`, (scanned ? UI.btn('Use school record', '', 'resetSchedule()') : '') + UI.btn(scanned ? 'Scan again' : 'Scan a schedule', 'scan', 'scanModal()', 'btn-primary')) + `
     ${scanned ? `<div class="alert alert-info source-note">${icon('scan')}<span>Showing the schedule you scanned and confirmed on ${fmtDate(u.scheduleSaved)}.</span></div>` : ''}
-    <section class="card flush"><div class="table-wrap">${timetable(subs, s => s.room)}</div></section>
+    <section class="card flush only-wide"><div class="table-wrap">${timetable(subs, s => s.room)}</div></section>
+
+    <section class="card only-phone day-view">
+      <div class="day-tabs" role="tablist">${days.map(d => {
+        const n = subs.filter(s => s.days.includes(d)).length;
+        return `<button role="tab" aria-selected="${d === day}" class="${d === day ? 'active' : ''}" onclick="schedDay='${d}';Portal.refresh()"><b>${d}</b><span>${n || '–'}</span></button>`;
+      }).join('')}</div>
+      ${ofDay.length ? `<ol class="agenda">${ofDay.map((s, i) => `
+        <li class="agenda-item tone-${i % 3}">
+          <div class="agenda-time num"><b>${fmtTime(s.start)}</b><span>${fmtTime(s.end)}</span></div>
+          <div class="agenda-body"><b>${esc(s.name)}</b>
+            <span>${[s.code, s.room, who(s)].filter(Boolean).map(esc).join(' · ')}</span></div>
+        </li>`).join('')}</ol>` : UI.empty(`No classes on ${day}.`)}
+    </section>
+
     <section class="card flush mt"><div class="card-head"><h2>${t ? 'My teaching schedule' : 'My subjects'}</h2><span class="muted small">${subs.length} subjects</span></div>
-      <div class="table-wrap"><table class="table"><thead><tr><th>Subject</th><th>${t ? 'Section' : 'Instructor'}</th><th>Days</th><th>Time</th><th>Room</th></tr></thead>
-      <tbody>${subs.map(s => `<tr><td><div class="subj"><b>${esc(s.name)}</b><span>${esc(s.code)}</span></div></td><td class="muted">${esc((t ? s.section : teacherName(s)) || '—')}</td><td>${s.days.join(', ')}</td><td class="num">${fmtTime(s.start)} – ${fmtTime(s.end)}</td><td>${esc(s.room || '—')}</td></tr>`).join('')}</tbody></table></div>
+      <div class="table-wrap only-wide"><table class="table"><thead><tr><th>Subject</th><th>${t ? 'Section' : 'Instructor'}</th><th>Days</th><th>Time</th><th>Room</th></tr></thead>
+      <tbody>${subs.map(s => `<tr><td><div class="subj"><b>${esc(s.name)}</b><span>${esc(s.code)}</span></div></td><td class="muted">${esc(who(s) || '—')}</td><td>${s.days.join(', ')}</td><td class="num">${fmtTime(s.start)} – ${fmtTime(s.end)}</td><td>${esc(s.room || '—')}</td></tr>`).join('')}</tbody></table></div>
+      <ul class="subj-cards only-phone">${subs.map(s => `<li>
+        <div class="sc-top"><b>${esc(s.name)}</b><span class="sc-code">${esc(s.code)}</span></div>
+        <div class="sc-meta">
+          <span>${icon('calendar')}${s.days.join(', ')} · ${fmtTime(s.start)} – ${fmtTime(s.end)}</span>
+          ${s.room ? `<span>${icon('building')}${esc(s.room)}</span>` : ''}
+          ${who(s) ? `<span>${icon(t ? 'users' : 'user')}${esc(who(s))}</span>` : ''}
+        </div></li>`).join('')}</ul>
     </section>`;
 }
