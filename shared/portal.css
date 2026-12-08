@@ -647,3 +647,20 @@ html { scroll-behavior: smooth; }
 .back-link .ic { width: 16px; height: 16px; transform: rotate(180deg); }
 .back-link:hover { background: var(--maroon-50); }
 .back-link:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+
+/* Phone: bottom tab bar, within thumb reach. Hidden on wider screens, where the sidebar shows. */
+.tabbar { display: none; }
+@media (max-width: 767px) {
+  .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(16, 24, 40, .06); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  .tab-item { flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; position: relative; border: 0; background: none; border-radius: 12px; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .tab-item .ic { width: 22px; height: 22px; }
+  .tab-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab-item.active { color: var(--maroon); background: var(--maroon-50); }
+  .tab-item:active { transform: scale(.96); }
+  .tab-item:focus-visible { outline: 2px solid var(--maroon); outline-offset: -2px; }
+  .tab-badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; background: var(--maroon); color: #fff; font-size: 10px; font-style: normal; font-weight: 700; }
+  .main { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+  .toast-wrap { bottom: calc(78px + env(safe-area-inset-bottom)); }
+  .scrim { z-index: 45; }
+  .sidebar { z-index: 50; }
+}

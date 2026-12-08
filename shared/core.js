@@ -250,6 +250,7 @@ const Portal = {
           <footer class="foot">PULSE · ${esc(PULSE_MEANING)} · ${esc(DB.school.name)}</footer>
         </div>
       </div>
+      ${this.tabbar()}
       <div class="toast-wrap" id="toasts"></div>`;
 
     window.onhashchange = () => this.render();
@@ -262,9 +263,10 @@ const Portal = {
     const id = location.hash.slice(1);
     const view = c.nav.find(n => n.id === id) || c.nav[0];
     if (view.id !== this.cur) { this.prev = this.cur; this.cur = view.id; } // remembered for the back link
-    document.querySelectorAll('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.view === view.id));
+    document.querySelectorAll('.nav-item, .tab-item[data-view]').forEach(a => a.classList.toggle('active', a.dataset.view === view.id));
+    document.querySelector('.tab-more')?.classList.toggle('active', !document.querySelector(`.tab-item[data-view="${view.id}"]`));
     document.getElementById('crumb').textContent = view.label;
-    c.nav.filter(n => n.badge).forEach(n => { const el = document.querySelector(`[data-badge="${n.id}"]`), v = n.badge(this.user); el.textContent = v; el.hidden = !v; });
+    c.nav.filter(n => n.badge).forEach(n => { const v = n.badge(this.user); document.querySelectorAll(`[data-badge="${n.id}"]`).forEach(el => { el.textContent = v; el.hidden = !v; }); });
     const el = document.getElementById('view');
     const y = scrollY;
     if (view.id === 'news') this.markSeen();
@@ -284,6 +286,12 @@ const Portal = {
     root.querySelectorAll('.card, .agenda-item, .subj-cards li').forEach(n => {
       if (n.getBoundingClientRect().top > innerHeight) { n.classList.add('reveal'); this._io.observe(n); }
     });
+  },
+
+  // Phone tab bar at the bottom of the screen: every page if 5 or fewer, otherwise the first 4 plus "More" (opens the menu).
+  tabbar() {
+    const nav = this.cfg.nav, more = nav.length > 5, short = l => l.replace(/^My (.)/, (_, c) => c.toUpperCase()).replace('Announcements', 'News').replace('Advisory class', 'Advisory');
+    return `<nav class="tabbar" aria-label="Main">${(more ? nav.slice(0, 4) : nav).map(n => `<a class="tab-item" href="#${n.id}" data-view="${n.id}">${icon(n.icon)}<span>${esc(short(n.label))}</span>${n.badge ? `<em class="tab-badge" data-badge="${n.id}" hidden></em>` : ''}</a>`).join('')}${more ? `<button class="tab-item tab-more" onclick="Portal.nav(true)">${icon('menu')}<span>More</span></button>` : ''}</nav>`;
   },
 
   go(id) { location.hash = id; },
