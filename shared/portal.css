@@ -618,3 +618,27 @@ html { scroll-behavior: smooth; }
 .class-card .top .pill { flex: none; }
 .class-card .actions { flex-wrap: wrap; }
 .class-card .meta span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Maroon sidebar for the faculty and student portals (school colour). */
+:is(.role-teacher, .role-student) .sidebar { background: linear-gradient(180deg, var(--maroon) 0%, var(--maroon-700) 70%, var(--maroon-900) 100%); border-right: 0; }
+:is(.role-teacher, .role-student) .sidebar .brand { border-bottom-color: rgba(255, 255, 255, .12); }
+:is(.role-teacher, .role-student) .sidebar .brand-mark { background: #fff; color: var(--maroon); }
+:is(.role-teacher, .role-student) .sidebar .brand-text b { color: #fff; }
+:is(.role-teacher, .role-student) .sidebar .brand-text span { color: rgba(255, 255, 255, .7); }
+:is(.role-teacher, .role-student) .nav-label { color: rgba(255, 255, 255, .55); }
+:is(.role-teacher, .role-student) .nav-item { color: rgba(255, 255, 255, .82); }
+:is(.role-teacher, .role-student) .nav-item:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+:is(.role-teacher, .role-student) .nav-item.active { background: #fff; color: var(--maroon); }
+:is(.role-teacher, .role-student) .nav-item.active::before { background: var(--gold); }
+:is(.role-teacher, .role-student) .nav-item:focus-visible { outline-color: #fff; }
+:is(.role-teacher, .role-student) .nav-badge { background: var(--gold); color: #fff; }
+:is(.role-teacher, .role-student) .nav-item.active .nav-badge { background: var(--maroon); }
+:is(.role-teacher, .role-student) .sidebar-foot { border-top-color: rgba(255, 255, 255, .12); }
+:is(.role-teacher, .role-student) .sidebar-foot .avatar { background: rgba(255, 255, 255, .16); color: #fff; }
+:is(.role-teacher, .role-student) .who b { color: #fff; }
+:is(.role-teacher, .role-student) .who span { color: rgba(255, 255, 255, .65); }
+:is(.role-teacher, .role-student) .sidebar-foot .icon-btn { color: rgba(255, 255, 255, .75); }
+:is(.role-teacher, .role-student) .sidebar-foot .icon-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+@media (min-width: 768px) and (max-width: 1023px) {
+  :is(.role-teacher, .role-student) .nav-label { background: rgba(255, 255, 255, .15); }
+}
