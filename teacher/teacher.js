@@ -105,7 +105,7 @@ const teacherViews = {
         <thead><tr><th>Student</th><th>Student ID</th><th class="c">GWA so far</th><th class="c">Attendance</th><th>Enrollment</th></tr></thead>
         <tbody>${list.map(st => `<tr><td><div class="cell-main"><div class="avatar sm">${esc(initials(st.name))}</div><b>${esc(st.name)}</b></div></td>
           <td class="num muted">${esc(st.id)}</td><td class="c num"><b>${gwa(st)?.toFixed(2) ?? '—'}</b></td>
-          <td class="c num">${(st.attendance.present / st.attendance.days * 100).toFixed(0)}%</td><td>${UI.pill(st.status, UI.tone(st.status))}</td></tr>`).join('')}</tbody>
+          <td class="c num">${st.attendance.days ? (st.attendance.present / st.attendance.days * 100).toFixed(0) + '%' : '—'}</td><td>${UI.pill(st.status, UI.tone(st.status))}</td></tr>`).join('')}</tbody>
       </table></div></section>`;
   },
 

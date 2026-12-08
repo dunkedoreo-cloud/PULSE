@@ -85,7 +85,7 @@ const Portal = {
   },
 
   renderLogin(error = '', mode = 'signin') {
-    const c = this.cfg, setup = mode === 'setup';
+    const c = this.cfg, setup = mode === 'setup', signup = mode === 'signup' && !!c.signup;
     document.body.className = 'is-login role-' + c.role;
     const idField = (value = '') => `
       <label class="field">
@@ -118,12 +118,19 @@ const Portal = {
         <section class="login-panel">
           <form class="login-form" id="login-form" autocomplete="on" novalidate>
             <div class="login-head">
-              <h2>${setup ? 'Set up your account' : 'Sign in'}</h2>
-              <p class="muted">${setup ? 'First time here? Confirm who you are, then choose your own password.' : esc(c.signinHint || 'Use the account issued to you by the school.')}</p>
+              <h2>${signup ? 'Create your account' : setup ? 'Set up your account' : 'Sign in'}</h2>
+              <p class="muted">${signup ? esc(c.signup.hint) : setup ? 'First time here? Confirm who you are, then choose your own password.' : esc(c.signinHint || 'Use the account issued to you by the school.')}</p>
             </div>
-            ${error ? `<div class="alert alert-danger">${icon('alert')}<span>${esc(error)}</span></div>` : ''}
+            <div id="login-error">${error ? `<div class="alert alert-danger">${icon('alert')}<span>${esc(error)}</span></div>` : ''}</div>
+            ${signup ? c.signup.fields() : ''}
             ${idField(this._lastId)}
-            ${setup ? `
+            ${signup ? `
+              ${pwField('password', 'Password', 'new-password', 'At least 8 characters')}
+              <ul class="pw-rules" id="pw-rules">${PW_RULES.map(([, t], i) => `<li data-i="${i}">${icon('check')}${t}</li>`).join('')}</ul>
+              ${pwField('confirm', 'Confirm password', 'new-password', 'Type it again')}
+              <button class="btn btn-primary btn-block" type="submit">Create account ${icon('chevron')}</button>
+              <p class="login-switch">Already have an account? <button type="button" class="link" id="to-signin">Sign in</button></p>`
+            : setup ? `
               <label class="field"><span>${esc(c.setup.verifyLabel)}</span>
                 <div class="input-wrap">${icon('cap')}<input name="verify" required maxlength="20" autocapitalize="off" placeholder="${esc(c.setup.verifyPlaceholder)}" autocomplete="off"></div>
                 <em class="field-hint">${esc(c.setup.verifyHint)}</em></label>
@@ -140,6 +147,7 @@ const Portal = {
               </div>
               <button class="btn btn-primary btn-block" type="submit">Sign in ${icon('chevron')}</button>
               ${c.setup ? `<p class="login-switch">First time signing in? <button type="button" class="link" id="to-setup">Set up your password</button></p>` : ''}
+              ${c.signup ? `<p class="login-switch">New to the university? <button type="button" class="link" id="to-signup">Create an account</button></p>` : ''}
               <div class="demo">
                 <span class="muted">Demo accounts</span>
                 <div class="demo-list">${c.demo.map(d => `<button type="button" class="chip" data-id="${esc(d.id)}" data-pw="${esc(d.password)}">${esc(d.label)}</button>`).join('')}</div>
@@ -165,18 +173,32 @@ const Portal = {
     });
     document.getElementById('to-setup')?.addEventListener('click', () => { this._lastId = form.userid.value.trim(); this.renderLogin('', 'setup'); });
     document.getElementById('to-signin')?.addEventListener('click', () => { this._lastId = form.userid.value.trim(); this.renderLogin(); });
+    document.getElementById('to-signup')?.addEventListener('click', () => { this._lastId = ''; this.renderLogin('', 'signup'); });
+    if (signup) c.signup.bind(form);
     form.querySelectorAll('.chip').forEach(b => b.onclick = () => { form.userid.value = b.dataset.id; form.password.value = b.dataset.pw; });
-    if (setup) form.password.addEventListener('input', () => PW_RULES.forEach(([test], i) => form.querySelector(`[data-i="${i}"]`).classList.toggle('ok', test(form.password.value))));
+    if (setup || signup) form.password.addEventListener('input', () => PW_RULES.forEach(([test], i) => form.querySelector(`[data-i="${i}"]`).classList.toggle('ok', test(form.password.value))));
 
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const raw = form.userid.value.trim(), id = c.idType === 'email' ? raw.toLowerCase() : raw;
       this._lastId = form.userid.value.trim();
-      if (!id) return this.renderLogin(`Enter your ${c.idLabel.toLowerCase()}.`, mode);
-      if (!idOk(id)) return this.renderLogin(c.idError, mode);
+
+      // Sign-up keeps everything typed: errors show above the form instead of redrawing it.
+      const fail = msg => {
+        if (!signup) return this.renderLogin(msg, mode);
+        document.getElementById('login-error').innerHTML = `<div class="alert alert-danger">${icon('alert')}<span>${esc(msg)}</span></div>`;
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
       try {
         let user;
-        if (setup) {
+        if (!id) return fail(`Enter your ${c.idLabel.toLowerCase()}.`);
+        if (!idOk(id)) return fail(c.idError);
+        if (signup) {
+          const pw = form.password.value;
+          if (!PW_RULES.every(([test]) => test(pw))) return fail('Your password does not meet all the rules yet.');
+          if (pw !== form.confirm.value) return fail('The two passwords do not match.');
+          user = await c.signup.create(form, id, pw);
+        } else if (setup) {
           const pw = form.password.value;
           if (!PW_RULES.every(([test]) => test(pw))) return this.renderLogin('Your password does not meet all the rules yet.', mode);
           if (pw !== form.confirm.value) return this.renderLogin('The two passwords do not match.', mode);
@@ -189,8 +211,9 @@ const Portal = {
         this._lastId = '';
         this.mount(user);
         if (setup) this.toast('Password created. Welcome to PULSE.');
+        if (signup) this.toast('Account created. The registrar will assign your section.');
       } catch (err) {
-        this.renderLogin(err.message, mode);
+        fail(err.message);
       }
     });
   },

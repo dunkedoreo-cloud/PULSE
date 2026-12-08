@@ -26,6 +26,13 @@ const PROGRAMS = [
   ['College of Pharmacy', [['BS Pharmacy', 4]]],
   ['College of Criminal Justice', [['BS Criminology', 4]]],
 ];
+// Undergraduate departments, in the order of universityofbohol.edu.ph/colleges-and-departments (Dec 2026).
+// Law, Graduate School and basic education are left out: they do not use 1st–5th year levels.
+const DEPARTMENTS = ['College of Business and Accountancy', 'College of Engineering, Technology, Architecture, and Fine Arts',
+  'College of Arts, Sciences, and Education', 'College of Criminal Justice', 'College of Hospitality Management, Tourism, and Nutrition',
+  'College of Allied Health Sciences', 'College of Physical Therapy and Occupational Therapy', 'College of Pharmacy'];
+const deptPrograms = dept => PROGRAMS.find(([c]) => c === dept)?.[1] || [];
+console.assert(DEPARTMENTS.every(d => deptPrograms(d).length) && deptPrograms('College of Pharmacy').length === 1, 'every department has programs');
 const YEAR_LEVELS = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'];
 const programYears = name => PROGRAMS.flatMap(([, list]) => list).find(([p]) => p === name)?.[1] || 4;
 const programCollege = name => PROGRAMS.find(([, list]) => list.some(([p]) => p === name))?.[0] || '';

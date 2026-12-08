@@ -27,7 +27,7 @@ async function changePw() {
 
 const studentViews = {
   dashboard(st) {
-    const pct = (st.attendance.present / st.attendance.days * 100).toFixed(1);
+    const pct = st.attendance.days ? (st.attendance.present / st.attendance.days * 100).toFixed(1) : '—';
     const subs = DB.studentSubjects(st), avg = gwa(st);
     const ann = DB.feedFor(st).slice(0, 3);
     return `
@@ -41,7 +41,7 @@ const studentViews = {
       </div>
       <div class="grid grid-4">
         ${UI.stat('chart', 'GWA so far', avg === null ? '—' : avg.toFixed(2), `${esc(DB.school.period)} grades · lower is better`)}
-        ${UI.stat('clock', 'Attendance', pct + '%', `${st.attendance.absent} absent · ${st.attendance.tardy} late`)}
+        ${UI.stat('clock', 'Attendance', pct === '—' ? pct : pct + '%', `${st.attendance.absent} absent · ${st.attendance.tardy} late`)}
         ${UI.stat('book', 'Enrolled units', subs.reduce((a, s) => a + s.units, 0), `${subs.length} subjects · ${mySchedule(st).filter(s => s.days.includes(today())).length} classes today`)}
         ${UI.stat('cap', 'Enrollment', esc(st.status), esc(DB.school.term))}
       </div>
@@ -67,6 +67,7 @@ const studentViews = {
   grades(st) {
     const term = gradeTerm && DB.data.terms.some(t => t.id === gradeTerm) ? gradeTerm : DB.current;
     const rows = DB.studentSubjects(st, term).slice().sort((a, b) => a.code.localeCompare(b.code)).map(s => ({ s, g: DB.gradeOf(st.id, s.code) }));
+    if (!rows.length) return UI.pageHead('Grades', `${esc(st.program)} · ${esc(st.year)}`) + UI.card(DB.termLabel(term), UI.empty(st.section === 'To be assigned' ? 'No subjects yet. Your grades appear here once the registrar assigns your section and subjects.' : 'No subjects recorded for this semester.'));
     const units = rows.reduce((a, r) => a + r.s.units, 0);
     const avg = gwa(st, term), done = rows.every(r => finalGrade(r.g) !== null);
     const passed = rows.filter(r => remarks(r.g).tone === 'ok').length;
@@ -182,7 +183,7 @@ const studentViews = {
           </div>`)}
           ${UI.card('Contact & guardian', `<div class="info-grid">
             ${infoRow('mail', 'School email', st.email)}${infoRow('phone', 'Mobile number', st.contact)}
-            ${infoRow('users', 'Parent / guardian', st.guardian)}${infoRow('home', 'Home address', st.address)}
+            ${st.age ? infoRow('user', 'Age', String(st.age)) : ''}${infoRow('users', 'Parent / guardian', st.guardian)}${infoRow('home', 'Home address', st.address)}
           </div>`)}
         </div>
         <div class="stack">
@@ -227,6 +228,61 @@ Portal.start({
       if (st.password || st.passwordHash) throw new Error('This account already has a password. Sign in instead, or ask the registrar to reset it.');
       if (st.status === 'Inactive') throw new Error('This account is inactive. Please contact the registrar.');
       st.passwordHash = await hashPassword(pw);
+      DB.save();
+      return st;
+    },
+  },
+  // New student sign-up: department first, then only that department's programs, then year levels for that program.
+  signup: {
+    hint: 'For new University of Bohol students. Your section is assigned by the registrar after you sign up.',
+    fields: () => `
+      <div class="form-grid">
+        <label class="field"><span>First name</span><input class="input" name="first" required maxlength="40" autocomplete="given-name"></label>
+        <label class="field"><span>Last name</span><input class="input" name="last" required maxlength="40" autocomplete="family-name"></label>
+      </div>
+      <div class="form-grid">
+        <label class="field"><span>Middle initial <em class="muted">(optional)</em></span><input class="input" name="mi" maxlength="2" autocomplete="additional-name"></label>
+        <label class="field"><span>Age</span><input class="input" name="age" type="number" inputmode="numeric" min="15" max="99" required></label>
+      </div>
+      <label class="field"><span>Department</span>
+        <select class="input" name="dept" required><option value="">Select your department</option>${DEPARTMENTS.map(d => `<option>${esc(d)}</option>`).join('')}</select></label>
+      <label class="field"><span>Program</span>
+        <select class="input" name="program" required disabled><option value="">Select a department first</option></select>
+        <em class="field-hint" id="prog-hint"></em></label>
+      <div class="form-grid">
+        <label class="field"><span>Year level</span><select class="input" name="year" required disabled><option value="">Select a program first</option></select></label>
+        <label class="field"><span>Student ID</span><input class="input" name="sid" required maxlength="10" inputmode="numeric" placeholder="2026-10021" autocomplete="off"></label>
+      </div>`,
+    bind(form) {
+      form.dept.onchange = () => {
+        const list = deptPrograms(form.dept.value);
+        form.program.innerHTML = `<option value="">${list.length ? 'Select your program' : 'Select a department first'}</option>` + list.map(([p]) => `<option>${esc(p)}</option>`).join('');
+        form.program.disabled = !list.length;
+        document.getElementById('prog-hint').textContent = list.length ? `${list.length} programs in this department` : '';
+        form.program.onchange();
+      };
+      form.program.onchange = () => {
+        const n = form.program.value ? programYears(form.program.value) : 0;
+        form.year.innerHTML = n ? YEAR_LEVELS.slice(0, n).map(y => `<option>${y}</option>`).join('') : '<option value="">Select a program first</option>';
+        form.year.disabled = !n;
+      };
+    },
+    async create(form, email, pw) {
+      const v = k => form[k].value.trim(), age = Number(v('age'));
+      const name = `${v('last')}, ${v('first')}${v('mi') ? ` ${v('mi').replace(/\.?$/, '.').toUpperCase()}` : ''}`;
+      if (!v('first') || !v('last')) throw new Error('Enter your first and last name.');
+      if (!/^[A-Za-zÀ-ÿñÑ .'-]+$/.test(v('first') + v('last') + v('mi'))) throw new Error('Names can only use letters, spaces, dots, hyphens and apostrophes.');
+      if (!Number.isInteger(age) || age < 15 || age > 99) throw new Error('Enter your age as a whole number from 15 to 99.');
+      if (!v('dept')) throw new Error('Choose your department.');
+      if (!deptPrograms(v('dept')).some(([p]) => p === v('program'))) throw new Error('Choose a program from your department.');
+      if (!YEAR_LEVELS.slice(0, programYears(v('program'))).includes(v('year'))) throw new Error('Choose your year level.');
+      if (!/^\d{4}-\d{5}$/.test(v('sid'))) throw new Error('Student ID must look like 2026-10021.');
+      if (DB.student(v('sid'))) throw new Error('That student ID already has an account. Sign in instead.');
+      if (DB.studentByEmail(email)) throw new Error('That university email already has an account. Sign in instead.');
+      const st = { id: v('sid'), name, age, year: v('year'), program: v('program'), college: v('dept'), section: 'To be assigned', status: 'Pending',
+        email, passwordHash: await hashPassword(pw), guardian: '', contact: '', address: '', attendance: { days: 0, present: 0, absent: 0, tardy: 0 } };
+      DB.data.students.push(st);
+      DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: name, what: `signed up for ${v('program')} · ${v('year')}` });
       DB.save();
       return st;
     },

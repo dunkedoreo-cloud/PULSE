@@ -591,3 +591,6 @@ html { scroll-behavior: smooth; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .reveal { opacity: 1; transform: none; }
 }
+.field select:disabled, .input:disabled { background: var(--bg); color: var(--muted); cursor: not-allowed; }
+.field select { transition: border-color .18s ease, box-shadow .18s ease, background .18s ease; }
+.field select:focus { border-color: var(--maroon); outline: 0; box-shadow: 0 0 0 3px var(--maroon-50); }
