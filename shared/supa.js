@@ -33,9 +33,13 @@ const TABLES = [
     load: (d, rs) => { d.students = rs.map(r => ({ section: '', ...fromRow(r, ['auth_id', 'created_at']) })); } },
   { name: 'subjects', pk: ['code', 'term'], rows: d => d.subjects.map(s => pick(s, ['code', 'term', 'name', 'units', 'teacher', 'section', 'days', 'start_time', 'end_time', 'room', 'added_by'])),
     load: (d, rs) => { d.subjects = rs.map(r => ({ start: '', end: '', ...fromRow(r) })); } },
-  { name: 'grades', pk: ['student_id', 'subject_code'],
-    rows: d => Object.entries(d.grades).flatMap(([sid, g]) => Object.entries(g).map(([code, v]) => ({ student_id: sid, subject_code: code, midterm: v.midterm ?? null, final: v.final ?? null, reexam: v.reexam ?? null }))),
-    load: (d, rs) => { d.grades = {}; for (const r of rs) (d.grades[r.student_id] ||= {})[r.subject_code] = fromRow(r, ['student_id', 'subject_code', 'updated_at']); } },
+  // Grades are kept per student as { "<code>|<term>": { midterm, final, reexam } } (see DB.gkey).
+  { name: 'grades', pk: ['student_id', 'subject_code', 'term'],
+    rows: d => Object.entries(d.grades).flatMap(([sid, g]) => Object.entries(g).map(([k, v]) => {
+      const i = k.lastIndexOf('|');
+      return { student_id: sid, subject_code: k.slice(0, i), term: k.slice(i + 1), midterm: v.midterm ?? null, final: v.final ?? null, reexam: v.reexam ?? null };
+    })),
+    load: (d, rs) => { d.grades = {}; for (const r of rs) (d.grades[r.student_id] ||= {})[`${r.subject_code}|${r.term}`] = fromRow(r, ['student_id', 'subject_code', 'term', 'updated_at']); } },
   { name: 'announcements', pk: ['id'], rows: d => d.announcements.map(a => pick(a, ['id', 'date', 'audience', 'section', 'posted_by', 'author', 'title', 'body'])),
     load: (d, rs) => { d.announcements = rs.map(r => fromRow(r)).sort((a, b) => b.id - a.id); } },
   { name: 'events', pk: ['id'], rows: d => d.events.map(e => pick(e, ['id', 'date', 'end_date', 'title'])), load: (d, rs) => { d.events = rs.map(r => fromRow(r)).sort((a, b) => a.date.localeCompare(b.date)); } },
@@ -47,7 +51,23 @@ const TABLES = [
     load: (d, rs) => { d.attendanceLog = Object.fromEntries(rs.map(r => [r.key, r.log])); } },
 ];
 const keyOf = (t, r) => t.pk.map(k => r[k]).join('\u0001');
-const snapshot = d => new Map(TABLES.filter(t => !t.insertOnly).map(t => [t.name, new Map(t.rows(d).map(r => [keyOf(t, r), JSON.stringify(r)]))]));
+const snapTable = (t, d) => new Map(t.rows(d).map(r => [keyOf(t, r), JSON.stringify(r)]));
+const snapshot = d => new Map(TABLES.filter(t => !t.insertOnly).map(t => [t.name, snapTable(t, d)]));
+// Only the columns that differ, so two people editing different fields of one record do not undo each other.
+const changedCols = (a, b) => Object.fromEntries(Object.entries(b).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(a[k])));
+
+// Supabase returns at most 1,000 rows per request, so read in pages (ordered, so pages never overlap).
+const PAGE = 1000;
+async function fetchAll(t) {
+  const out = [];
+  for (let from = 0; ; from += PAGE) {
+    const q = t.pk.reduce((q, k) => q.order(k), sb.from(t.name).select('*'));
+    const r = await q.range(from, from + PAGE - 1);
+    if (r.error) throw new Error('Could not load data: ' + r.error.message);
+    out.push(...r.data);
+    if (r.data.length < PAGE) return out;
+  }
+}
 const emptyData = () => ({ school: structuredClone(SEED.school), terms: [], teachers: [], admins: [], students: [], subjects: [], grades: {}, announcements: [], events: [], applications: [], activity: [], attendanceLog: {} });
 
 const Supa = {
@@ -65,12 +85,20 @@ const Supa = {
   // Everything this account's policies allow it to see.
   async load() {
     const d = emptyData();
-    const res = await Promise.all(TABLES.map(t => sb.from(t.name).select('*')));
-    res.forEach((r, i) => { if (r.error) throw new Error('Could not load data: ' + r.error.message); TABLES[i].load(d, r.data); });
+    const res = await Promise.all(TABLES.map(fetchAll));
+    res.forEach((rows, i) => TABLES[i].load(d, rows));
     DB.data = d;
     this.saved = snapshot(d);
     if (typeof Portal !== 'undefined' && Portal.user) Portal.rebind(); // keep Portal.user pointing into the new DB.data
     return d;
+  },
+
+  // Reloads just these tables (after a live update or an insert), instead of everything.
+  async loadTables(names) {
+    const ts = TABLES.filter(t => names.includes(t.name));
+    const res = await Promise.all(ts.map(fetchAll));
+    ts.forEach((t, i) => { t.load(DB.data, res[i]); if (!t.insertOnly) this.saved.set(t.name, snapTable(t, DB.data)); });
+    if (typeof Portal !== 'undefined' && Portal.user) Portal.rebind();
   },
 
   // Signed-in Auth user -> their roster row in this portal's table, or an error if they do not belong here.
@@ -114,31 +142,30 @@ const Supa = {
   // Writes whatever changed in DB.data since the last load/save. Returns false (and puts the server's copy back) on failure.
   async save() {
     try {
-      const now = snapshot(DB.data), ops = [];
+      const now = snapshot(DB.data), inserts = [], updates = [], deletes = [];
       for (const t of TABLES) {
-        if (t.insertOnly) { const rows = t.rows(DB.data); if (rows.length) ops.push(['insert', t, rows]); continue; }
-        const before = this.saved.get(t.name), after = now.get(t.name);
-        const added = [], changed = [];
-        for (const [k, json] of after) { if (!before.has(k)) added.push(JSON.parse(json)); else if (before.get(k) !== json) changed.push(JSON.parse(json)); }
-        if (added.length) ops.push(['insert', t, added]);
-        changed.forEach(r => ops.push(['update', t, r]));
+        if (t.insertOnly) { const rows = t.rows(DB.data); if (rows.length) inserts.push([t, rows]); continue; }
+        const before = this.saved.get(t.name), added = [];
+        for (const [k, json] of now.get(t.name)) {
+          if (!before.has(k)) added.push(JSON.parse(json));
+          else if (before.get(k) !== json) { const r = JSON.parse(json); updates.push([t, r, changedCols(JSON.parse(before.get(k)), r)]); }
+        }
+        if (added.length) inserts.push([t, added]);
       }
-      // Removals run last and in reverse order, so grades go before the class they belong to.
+      // Removals run in reverse table order, so grades go before the class they belong to.
       for (const t of [...TABLES].reverse()) {
         if (t.insertOnly) continue;
-        const after = now.get(t.name);
-        for (const [k, json] of this.saved.get(t.name)) if (!after.has(k)) ops.push(['delete', t, JSON.parse(json)]);
+        for (const [k, json] of this.saved.get(t.name)) if (!now.get(t.name).has(k)) deletes.push([t, JSON.parse(json)]);
       }
-      for (const [op, t, r] of ops) {
-        const match = q => t.pk.reduce((q, k) => q.eq(k, r[k]), q);
-        const res = op === 'insert' ? await sb.from(t.name).insert(r)
-          : op === 'update' ? await match(sb.from(t.name).update(r)).select()
-          : await match(sb.from(t.name).delete()).select();
-        if (res.error) throw new Error(res.error.message);
-        // RLS hides rows it refuses instead of failing an update or delete, so zero rows back means "not allowed".
-        if (op !== 'insert' && !res.data?.length) throw new Error('You do not have permission to make this change.');
-      }
-      if (ops.some(([op]) => op === 'insert')) await this.load(); else this.saved = now; // reload picks up ids the server gave new rows
+      const match = (q, t, r) => t.pk.reduce((q, k) => q.eq(k, r[k]), q);
+      // RLS hides rows it refuses instead of failing an update or delete, so zero rows back means "not allowed".
+      const check = res => { if (res.error) throw new Error(res.error.message); if (!res.data?.length) throw new Error('You do not have permission to make this change.'); };
+      for (const [t, rows] of inserts) { const res = await sb.from(t.name).insert(rows); if (res.error) throw new Error(res.error.message); }
+      for (let i = 0; i < updates.length; i += 10) // 10 at a time: a class of 40 saves in 4 rounds, not 40
+        (await Promise.all(updates.slice(i, i + 10).map(([t, r, cols]) => match(sb.from(t.name).update(cols), t, r).select()))).forEach(check);
+      for (const [t, r] of deletes) check(await match(sb.from(t.name).delete(), t, r).select());
+      this.saved = now;
+      if (inserts.length) await this.loadTables(inserts.map(([t]) => t.name)); // picks up ids and stamps the server gave new rows
       return true;
     } catch (err) {
       Portal.toast('Not saved: ' + err.message);
@@ -149,10 +176,14 @@ const Supa = {
   },
 
   // Live updates: reload when announcements, grades or classes change. Only rows this account may read are sent.
+  // Only the changed tables are reloaded, after a random 0.4-2 s wait so hundreds of open pages do not all ask at once.
   listen(onChange) {
-    let timer;
+    let timer, tables = new Set();
     const ch = sb.channel('pulse-live');
-    for (const table of ['announcements', 'grades', 'subjects']) ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => { clearTimeout(timer); timer = setTimeout(onChange, 400); });
+    for (const table of ['announcements', 'grades', 'subjects']) ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+      tables.add(table); clearTimeout(timer);
+      timer = setTimeout(() => { const t = [...tables]; tables = new Set(); onChange(t); }, 400 + Math.random() * 1600);
+    });
     ch.subscribe();
     return () => sb.removeChannel(ch);
   },
@@ -169,9 +200,10 @@ const Supa = {
 (() => {
   const d = emptyData();
   d.subjects = [{ code: 'X 1', term: 't', name: 'n', units: 3, teacher: 'T-1', section: 'S', days: ['Mon'], start: '08:00', end: '09:00', room: 'R' }];
-  d.grades = { '2024-1': { 'X 1': { midterm: 1.5 } } };
+  d.grades = { '2024-1': { 'X 1|t': { midterm: 1.5 } } };
   const back = emptyData();
   const ts = TABLES.filter(t => ['subjects', 'grades'].includes(t.name));
   ts.forEach(t => t.load(back, t.rows(d)));
-  console.assert(ts.every(t => JSON.stringify(t.rows(back)) === JSON.stringify(t.rows(d))) && back.subjects[0].start === '08:00' && back.grades['2024-1']['X 1'].midterm === 1.5, 'supa mapper round-trip broken');
+  console.assert(ts.every(t => JSON.stringify(t.rows(back)) === JSON.stringify(t.rows(d))) && back.subjects[0].start === '08:00' && back.grades['2024-1']['X 1|t'].midterm === 1.5 && TABLES.find(t => t.name === 'grades').rows(d)[0].subject_code === 'X 1'
+    && JSON.stringify(changedCols({ a: 1, b: [1] }, { a: 1, b: [2] })) === '{"b":[2]}', 'supa mapper round-trip broken');
 })();

@@ -6,7 +6,7 @@ Object.defineProperties(globalThis, {
 });
 let gbSubject = null, atSubject = null, tAnnFilter = 'all';
 
-const missing = t => DB.teacherSubjects(t).reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[TERM] !== 'number').length, 0);
+const missing = t => DB.teacherSubjects(t).reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code, s.term)[TERM] !== 'number').length, 0);
 
 function subjectPicker(t, current, fn) {
   return `<div class="seg">${DB.teacherSubjects(t).map(s => `<button class="${s.code === current ? 'active' : ''}" onclick="${fn}('${s.code}')">${esc(s.code)} · ${esc(s.section)}</button>`).join('')}</div>`;
@@ -48,7 +48,7 @@ const teacherViews = {
       + (subs.length ? '' : UI.card('No classes yet', UI.empty('Add the classes you handle this semester.')))
       + `<div class="grid grid-3">${subs.map(s => {
       const n = DB.sectionStudents(s.section).length;
-      const done = DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[TERM] === 'number').length;
+      const done = DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code, s.term)[TERM] === 'number').length;
       return `<div class="card class-card">
         <div class="top"><div><h3>${esc(s.name)}</h3><span class="muted small">${esc(s.code)}</span></div>${UI.pill(s.section, 'brand')}</div>
         <div class="meta"><span>${icon('clock')}${s.days.join(', ')} · ${fmtTime(s.start)}–${fmtTime(s.end)}</span><span>${icon('building')}${esc(s.room)}</span><span>${icon('users')}${n} students</span></div>
@@ -71,7 +71,7 @@ const teacherViews = {
         <div class="table-wrap"><table class="table" id="gb">
           <thead><tr><th>#</th><th>Student</th><th class="c">Midterm</th><th class="c">Final</th><th class="c">Final grade</th><th>Remarks</th></tr></thead>
           <tbody>${rows.map((st, i) => {
-            const g = DB.gradeOf(st.id, s.code), f = finalGrade(g);
+            const g = DB.gradeOf(st.id, s.code, s.term), f = finalGrade(g);
             return `<tr data-id="${st.id}"><td class="muted num">${i + 1}</td>
               <td><div class="cell-main"><div class="avatar sm">${esc(initials(st.name))}</div><div><b>${esc(st.name)}</b><span class="num">${esc(st.id)}</span></div></div></td>
               ${['midterm', 'final'].map(k => k === TERM
@@ -213,7 +213,7 @@ async function saveGrades() {
   const parsed = rows.map(tr => [tr.dataset.id, parseGrade(tr.querySelector('input').value)]);
   if (parsed.some(([, g]) => Number.isNaN(g))) return Portal.toast('Fix the highlighted grades first (1.0 to 5.0, one decimal).');
   for (const [id, g] of parsed) {
-    const rec = ((DB.data.grades[id] ||= {})[gbSubject] ||= {});
+    const rec = ((DB.data.grades[id] ||= {})[DB.gkey(gbSubject)] ||= {});
     g === null ? delete rec[TERM] : rec[TERM] = g;
   }
   DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: Portal.user.name, what: `saved ${TERM_LABEL.toLowerCase()} grades for ${gbSubject}` });
@@ -312,7 +312,7 @@ function removeClass(code) {
   if (!s) return;
   Portal.confirm(`Remove ${code}?`, `It disappears from ${s.section} schedules, and any grades encoded for it are deleted. This cannot be undone.`, 'Remove class', async () => {
     DB.data.subjects = DB.data.subjects.filter(x => x !== s);
-    for (const g of Object.values(DB.data.grades)) delete g[code];
+    for (const g of Object.values(DB.data.grades)) delete g[DB.gkey(code, s.term)];
     DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: t.name, what: `removed ${code} from ${s.section}` });
     if (!await DB.save()) return; Portal.refresh(); Portal.toast(`${code} removed.`);
   });

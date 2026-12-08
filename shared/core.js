@@ -23,10 +23,10 @@ const Portal = {
   rebind() { this.user = DB.data[ROLE_TABLE].find(x => x.id === this.user.id) || this.user; },
 
   // Live update from the database (e.g. a teacher posted): reload, redraw, pop up what is new.
-  async sync() {
+  async sync(tables) {
     if (!this.user) return;
     const before = new Set(DB.feedFor(this.user).map(a => a.id));
-    try { await Supa.load(); } catch { return; }
+    try { await Supa.loadTables(tables); } catch { return; }
     this.rebind();
     const fresh = DB.feedFor(this.user).filter(a => !before.has(a.id));
     // Keep what the user is typing: only redraw when no field in the page has focus.
@@ -213,7 +213,7 @@ const Portal = {
     const c = this.cfg;
     this.user = user;
     this._unlisten?.();
-    this._unlisten = Supa.listen(() => this.sync());
+    this._unlisten = Supa.listen(tables => this.sync(tables));
     document.body.className = 'role-' + c.role;
     let section = '';
     const nav = c.nav.map(n => {

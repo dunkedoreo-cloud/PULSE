@@ -34,7 +34,7 @@ const adminViews = {
         ${UI.card(`${DB.school.period} grade encoding`, `<div class="bars">${d.teachers.map(t => {
           const subs = DB.teacherSubjects(t);
           const total = subs.reduce((n, s) => n + DB.sectionStudents(s.section).length, 0);
-          const done = subs.reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[DB.school.openTerm] === 'number').length, 0);
+          const done = subs.reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code, s.term)[DB.school.openTerm] === 'number').length, 0);
           return `<div class="bars-row"><span>${esc(t.name.replace(/^(Engr|Prof|Mr|Ms)\.\s*/, ''))}</span><div class="bar gold"><i style="width:${total ? done / total * 100 : 0}%"></i></div><b>${total ? Math.round(done / total * 100) : 0}%</b></div>`;
         }).join('')}</div>`)}
       </div>`;
@@ -58,7 +58,7 @@ const adminViews = {
             <td><div class="cell-main"><div class="avatar sm">${esc(initials(u.name))}</div><b>${esc(u.name)}</b></div></td>
             <td class="num muted">${esc(u.id)}</td><td>${esc(u.detail)}</td>
             <td>${UI.pill(u.status, UI.tone(u.status))}</td>
-            <td class="r"><button class="icon-btn" title="Reset password" aria-label="Reset password for ${esc(u.name)}" onclick="Portal.toast('Temporary password sent to ${esc(u.name)}.')">${icon('key')}</button>${u.role !== 'Administrator' ? UI.btn(u.status === 'Inactive' ? 'Activate' : 'Deactivate', '', `toggleUser('${u.role}','${u.id}')`, 'btn-ghost btn-sm' + (u.status === 'Inactive' ? '' : ' btn-danger')) : ''}</td>
+            <td class="r">${u.role !== 'Administrator' ? `<button class="icon-btn" title="Reset password" aria-label="Reset password for ${esc(u.name)}" onclick="resetPw('${u.role}','${esc(u.id)}')">${icon('key')}</button>` : ''}${u.role !== 'Administrator' ? UI.btn(u.status === 'Inactive' ? 'Activate' : 'Deactivate', '', `toggleUser('${u.role}','${u.id}')`, 'btn-ghost btn-sm' + (u.status === 'Inactive' ? '' : ' btn-danger')) : ''}</td>
           </tr>`).join('') : `<tr><td colspan="5">${UI.empty('No users match your search.')}</td></tr>`}</tbody>
         </table></div>
       </section>`;
@@ -134,6 +134,24 @@ async function decide(id, status) {
   if (!await DB.save()) return; Portal.refresh(); Portal.toast(`Application ${id} ${status.toLowerCase()}.`);
 }
 
+// Temporary password: 8 random letters plus 2 digits, from the browser's secure random source.
+function tempPassword() {
+  const rnd = crypto.getRandomValues(new Uint32Array(10));
+  return [...rnd].map((n, i) => i < 8 ? 'abcdefghjkmnpqrstuvwxyz'[n % 23] : n % 10).join('');
+}
+function resetPw(role, id) {
+  const rec = role === 'Student' ? DB.student(id) : DB.teacher(id);
+  Portal.confirm('Reset password?', `${rec.name} gets a new temporary password and their old one stops working.`, 'Reset password', async () => {
+    const pw = tempPassword();
+    const { error } = await sb.rpc('admin_reset_password', { p_email: rec.email, p_password: pw });
+    if (error) return Portal.toast('Not reset: ' + error.message);
+    log(`reset the password of ${rec.name}`); await DB.save();
+    Portal.modal('Password reset', `<p>Give this temporary password to <b>${esc(rec.name)}</b>. They can change it under Profile.</p>
+      <dl class="kv"><dt>Sign-in</dt><dd>${esc(role === 'Student' ? rec.email : rec.id)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`,
+      `<button class="btn btn-primary" onclick="Portal.closeModal()">Done</button>`);
+  });
+}
+
 async function toggleUser(role, id) {
   const rec = role === 'Student' ? DB.student(id) : DB.teacher(id);
   rec.status = rec.status === 'Inactive' ? (role === 'Student' ? 'Enrolled' : 'Active') : 'Inactive';
@@ -179,8 +197,7 @@ async function addUser() {
   const temail = role === 'Teacher' && document.getElementById('nu-email').value.trim().toLowerCase();
   if (role === 'Teacher' && !UNI_EMAIL.test(temail)) return Portal.toast('Enter the teacher\'s @universityofbohol.edu.ph email.');
   if (role === 'Teacher' && DB.data.teachers.some(t => t.email === temail)) return Portal.toast('A teacher with that email already exists.');
-  // Temporary password: 8 random letters plus 2 digits, from the browser's secure random source.
-  const rnd = crypto.getRandomValues(new Uint32Array(10)), pw = [...rnd].map((n, i) => i < 8 ? 'abcdefghjkmnpqrstuvwxyz'[n % 23] : n % 10).join('');
+  const pw = tempPassword();
   if (role === 'Student') {
     const v = k => document.getElementById(k).value;
     if (DB.studentByEmail(emailFor(name, DB.school.domain))) return Portal.toast('A student with that university email already exists.');

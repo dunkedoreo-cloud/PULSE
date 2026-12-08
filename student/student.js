@@ -23,7 +23,7 @@ const studentViews = {
         <div class="stack">
           ${UI.card(`Today · ${today()}`, scheduleList(st, today()), `<button class="link" onclick="Portal.go('schedule')">Full schedule</button>`)}
           ${UI.card(`${DB.school.period} grades`, `<div class="bars">${subs.map(s => {
-            const g = DB.gradeOf(st.id, s.code), v = isNum(g.final) ? g.final : g.midterm;
+            const g = DB.gradeOf(st.id, s.code, s.term), v = isNum(g.final) ? g.final : g.midterm;
             return `<div class="bars-row"><span>${esc(s.code)}</span><div class="bar"><i style="width:${isNum(v) ? (5 - v) / 4 * 100 : 0}%"></i></div><b>${isNum(v) ? fmtGrade(v) : '—'}</b></div>`;
           }).join('')}</div>`, `<button class="link" onclick="Portal.go('grades')">All grades</button>`)}
         </div>
@@ -40,7 +40,7 @@ const studentViews = {
 
   grades(st) {
     const term = gradeTerm && DB.data.terms.some(t => t.id === gradeTerm) ? gradeTerm : DB.current;
-    const rows = DB.studentSubjects(st, term).slice().sort((a, b) => a.code.localeCompare(b.code)).map(s => ({ s, g: DB.gradeOf(st.id, s.code) }));
+    const rows = DB.studentSubjects(st, term).slice().sort((a, b) => a.code.localeCompare(b.code)).map(s => ({ s, g: DB.gradeOf(st.id, s.code, s.term) }));
     if (!rows.length) return UI.pageHead('Grades', `${esc(st.program)} · ${esc(st.year)}`) + UI.card(DB.termLabel(term), UI.empty(st.section === 'To be assigned' ? 'No subjects yet. Your grades appear here once the registrar assigns your section and subjects.' : 'No subjects recorded for this semester.'));
     const units = rows.reduce((a, r) => a + r.s.units, 0);
     const avg = gwa(st, term), done = rows.every(r => finalGrade(r.g) !== null);

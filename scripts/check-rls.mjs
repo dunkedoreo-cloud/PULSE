@@ -59,6 +59,20 @@ const bautista = await login('ramon.bautista', 'teacher123');
 const g = (await rest(bautista, 'GET', `grades?student_id=eq.${JUAN}&subject_code=eq.CS 311A&select=midterm`)).rows[0];
 r = await rest(bautista, 'PATCH', `grades?student_id=eq.${JUAN}&subject_code=eq.CS 311A`, { midterm: g?.midterm ?? null });
 check(r.ok && r.rows.length === 1, 'teacher: can grade their own class');
+r = await rest(bautista, 'PATCH', `grades?student_id=eq.${JUAN}&subject_code=eq.CS 311A&term=eq.2026-1`, { final: 1.5 });
+check(!r.ok, 'teacher: cannot enter final grades while midterm is open');
+r = await rest(bautista, 'PATCH', `grades?student_id=eq.${JUAN}&subject_code=eq.CS 311A&term=eq.2026-1`, { reexam: 3.0 });
+check(!r.ok, 'teacher: cannot record re-exam grades');
+r = await rest(bautista, 'PATCH', `grades?student_id=eq.${JUAN}&subject_code=eq.CS 221&term=eq.2025-2`, { midterm: 1.0 });
+check(!r.ok || !r.rows.length, 'teacher: cannot change grades from a past term');
+check((await rest(bautista, 'GET', 'grade_history?select=id')).rows.length === 0, 'teacher: cannot read the grade history');
+
+r = await rest(juan, 'POST', 'rpc/admin_reset_password', { p_email: 'ramon.bautista@universityofbohol.edu.ph', p_password: 'hacked1234' });
+check(!r.ok, 'student: cannot reset another account password');
+r = await rest(bautista, 'POST', 'rpc/admin_reset_password', { p_email: 'juan.delacruz@universityofbohol.edu.ph', p_password: 'hacked1234' });
+check(!r.ok, 'teacher: cannot reset a student password');
+r = await rest(null, 'POST', 'rpc/admin_reset_password', { p_email: 'juan.delacruz@universityofbohol.edu.ph', p_password: 'hacked1234' });
+check(!r.ok, 'anonymous: cannot reset passwords');
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');
 process.exit(fails ? 1 : 0);

@@ -1,5 +1,6 @@
 -- PULSE database: one row per student with their details, linked grades, and Row Level Security on every table.
 -- Run once in the Supabase dashboard: SQL Editor -> New query -> paste this file -> Run. Safe to run again.
+-- Then run every file in supabase/patches, in number order. If you ever run this file again, run the patches again after it.
 -- Passwords never live in these tables; Supabase Auth owns them. A user's role comes from the roster row
 -- their account is linked to (students / teachers / admins), never from anything the browser sends.
 

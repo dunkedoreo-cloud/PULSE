@@ -206,7 +206,9 @@ const DB = {
   sectionStudents(section) { return this.data.students.filter(s => s.section === section); },
   studentSubjects(st, term = this.current) { return this.data.subjects.filter(s => s.section === st.section && s.term === term); },
   teacherSubjects(t) { return this.data.subjects.filter(s => s.teacher === t.id && s.term === this.current); },
-  gradeOf(studentId, code) { return (this.data.grades[studentId] || {})[code] || {}; },
+  // Grades are stored per school term, so a subject code reused in a later term keeps its own grades.
+  gkey: (code, term = DB.current) => `${code}|${term}`,
+  gradeOf(studentId, code, term = this.current) { return (this.data.grades[studentId] || {})[this.gkey(code, term)] || {}; },
 };
 
 // ---------- Grades: 1.0 (highest) to 3.0 (passing); above 3.0 needs re-exam; 5.0 failed ----------
@@ -235,7 +237,7 @@ function remarks(g) {
 // it uses the latest encoded grading period (Final, else Midterm).
 function gwa(st, term = DB.current) {
   const pick = g => ratedGrade(g) ?? (isNum(g.final) ? g.final : g.midterm);
-  const rows = DB.studentSubjects(st, term).map(s => [s.units, pick(DB.gradeOf(st.id, s.code))]).filter(([, v]) => isNum(v));
+  const rows = DB.studentSubjects(st, term).map(s => [s.units, pick(DB.gradeOf(st.id, s.code, s.term))]).filter(([, v]) => isNum(v));
   const units = rows.reduce((a, [u]) => a + u, 0);
   return units ? Math.round(rows.reduce((a, [u, v]) => a + u * v, 0) / units * 100) / 100 : null;
 }
