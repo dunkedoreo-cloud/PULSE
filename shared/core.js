@@ -69,7 +69,7 @@ const Portal = {
             ${idField(this._lastId)}
             ${setup ? `
               <label class="field"><span>${esc(c.setup.verifyLabel)}</span>
-                <div class="input-wrap">${icon('cap')}<input name="verify" required inputmode="numeric" maxlength="12" placeholder="${esc(c.setup.verifyPlaceholder)}" autocomplete="off"></div>
+                <div class="input-wrap">${icon('cap')}<input name="verify" required maxlength="20" autocapitalize="off" placeholder="${esc(c.setup.verifyPlaceholder)}" autocomplete="off"></div>
                 <em class="field-hint">${esc(c.setup.verifyHint)}</em></label>
               ${pwField('password', 'New password', 'new-password', 'At least 8 characters')}
               <ul class="pw-rules" id="pw-rules">${PW_RULES.map(([, t], i) => `<li data-i="${i}">${icon('check')}${t}</li>`).join('')}</ul>

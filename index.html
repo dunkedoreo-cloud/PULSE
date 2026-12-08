@@ -27,7 +27,7 @@
   <script src="shared/icons.js"></script>
   <script>
     document.getElementById('cards').innerHTML = [
-      ['student/index.html', 'cap', 'Student Portal', 'Grades, schedule, balance, document requests.'],
+      ['student/index.html', 'cap', 'Student Portal', 'Grades per semester, class schedule with scanning, announcements.'],
       ['teacher/index.html', 'book', 'Faculty Portal', 'Gradebook, attendance, advisory class, announcements.'],
       ['admin/index.html', 'shield', 'Administration', 'Accounts, enrollment, sections, school settings.'],
     ].map(([href, i, t, d]) => `<a class="card portal" href="${href}"><div class="stat-ic">${icon(i)}</div><h2>${t}</h2><p class="muted">${d}</p><span class="link">Open ${icon('chevron')}</span></a>`).join('');

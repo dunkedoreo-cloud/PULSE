@@ -5,7 +5,7 @@ const pendingApps = () => DB.data.applications.filter(a => a.status === 'Pending
 function allUsers() {
   const d = DB.data;
   return {
-    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', detail: `${s.grade} · ${s.section} · ${s.email}`, status: s.status })),
+    students: d.students.map(s => ({ id: s.id, name: s.name, role: 'Student', detail: `${s.program} · ${s.year} · ${s.email}`, status: s.status })),
     teachers: d.teachers.map(t => ({ id: t.id, name: t.name, role: 'Teacher', detail: `${t.dept}${t.advisory ? ' · Adviser ' + t.advisory : ''}`, status: t.status })),
     admins: d.admins.map(a => ({ id: a.id, name: a.name, role: 'Administrator', detail: a.title, status: a.status })),
   };
@@ -14,29 +14,28 @@ function allUsers() {
 const adminViews = {
   overview() {
     const d = DB.data;
-    const byGrade = Object.entries(d.students.reduce((m, s) => (m[s.grade] = (m[s.grade] || 0) + 1, m), {}));
-    // Fixed demo distribution for grade levels not in the mock roster, so the chart reads like a full school.
-    const levels = [['Grade 7', 142], ['Grade 8', 138], ['Grade 9', 131], ['Grade 10', 0], ['Grade 11', 118], ['Grade 12', 0]].map(([g, n]) => [g, n || (byGrade.find(b => b[0] === g)?.[1] || 0) * 12]);
+    // shortcut: demo head-counts per year level so the chart reads like a full university; replace with real counts in the database step.
+    const demo = [612, 574, 538, 497, 41];
+    const levels = YEAR_LEVELS.map((y, i) => [y, demo[i] + d.students.filter(s => s.year === y).length]);
     const max = Math.max(...levels.map(l => l[1]));
-    const collect = d.students.reduce((a, s) => a + DB.paid(s), 0), assess = d.students.reduce((a, s) => a + s.assessment, 0);
     return UI.pageHead('Overview', `${esc(DB.school.name)} · ${esc(DB.school.year)}`, UI.btn('Add user', 'plus', 'userModal()', 'btn-primary')) + `
       <div class="grid grid-4">
         ${UI.stat('users', 'Students', d.students.length, `${d.students.filter(s => s.status === 'Enrolled').length} enrolled`)}
-        ${UI.stat('book', 'Teachers', d.teachers.length, `${d.subjects.length} classes`)}
-        ${UI.stat('file', 'Pending applications', pendingApps(), 'For next school year')}
-        ${UI.stat('wallet', 'Collected', peso(collect), `${(collect / assess * 100).toFixed(0)}% of assessment`)}
+        ${UI.stat('book', 'Teachers', d.teachers.length, `${d.subjects.filter(s => s.term === DB.current).length} classes this semester`)}
+        ${UI.stat('file', 'Pending applications', pendingApps(), 'For next semester')}
+        ${UI.stat('layers', 'Programs offered', PROGRAMS.reduce((n, [, l]) => n + l.length, 0), `${PROGRAMS.length} colleges`)}
       </div>
       <div class="split mt">
-        ${UI.card('Enrollment by grade level', `<div class="vchart">${levels.map(([g, n]) => `<div><b>${n}</b><i style="height:${n / max * 130}px"></i><span>${g.replace('Grade ', 'G')}</span></div>`).join('')}</div>`, UI.pill(DB.school.year, 'brand'))}
+        ${UI.card('Enrollment by year level', `<div class="vchart">${levels.map(([y, n]) => `<div><b>${n}</b><i style="height:${n / max * 130}px"></i><span>${y.replace(' Year', '')}</span></div>`).join('')}</div><p class="muted small">5th Year is BS Architecture only.</p>`, UI.pill(DB.school.year, 'brand'))}
         ${UI.card('Recent activity', `<ul class="list">${d.activity.slice(0, 5).map(a => `<li><div class="avatar sm">${esc(initials(a.who))}</div><div class="grow"><b>${esc(a.who)}</b> <span>${esc(a.what)}</span><div class="muted small">${esc(a.date)}</div></div></li>`).join('')}</ul>`)}
       </div>
       <div class="split mt">
         ${UI.card('Applications awaiting review', appTable(d.applications.filter(a => a.status === 'Pending').slice(0, 4)), `<button class="link" onclick="Portal.go('enrollment')">Open enrollment</button>`, 'flush')}
-        ${UI.card('Grade encoding progress', `<div class="bars">${d.teachers.map(t => {
+        ${UI.card(`${DB.school.period} grade encoding`, `<div class="bars">${d.teachers.map(t => {
           const subs = DB.teacherSubjects(t);
           const total = subs.reduce((n, s) => n + DB.sectionStudents(s.section).length, 0);
-          const done = subs.reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code).q2 === 'number').length, 0);
-          return `<div class="bars-row"><span>${esc(t.name.replace(/^(Engr|Prof|Mr|Ms)\.\s*/, ''))}</span><div class="bar gold"><i style="width:${done / total * 100}%"></i></div><b>${Math.round(done / total * 100)}%</b></div>`;
+          const done = subs.reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[DB.school.openTerm] === 'number').length, 0);
+          return `<div class="bars-row"><span>${esc(t.name.replace(/^(Engr|Prof|Mr|Ms)\.\s*/, ''))}</span><div class="bar gold"><i style="width:${total ? done / total * 100 : 0}%"></i></div><b>${total ? Math.round(done / total * 100) : 0}%</b></div>`;
         }).join('')}</div>`)}
       </div>`;
   },
@@ -77,13 +76,13 @@ const adminViews = {
   },
 
   sections() {
-    const secs = [...new Set(DB.data.subjects.map(s => s.section))];
-    return UI.pageHead('Sections & classes', 'Class assignments for the current term') + `<div class="grid grid-2">${secs.map(sec => {
+    const secs = [...new Set(DB.data.subjects.filter(s => s.term === DB.current).map(s => s.section))];
+    return UI.pageHead('Sections & classes', `Class assignments for the ${esc(DB.school.term)}`) + `<div class="grid grid-2">${secs.map(sec => {
       const adviser = DB.data.teachers.find(t => t.advisory === sec);
-      return UI.card(sec, `<p class="muted small" style="margin:-8px 0 14px">${DB.sectionStudents(sec).length} learners · Adviser: ${esc(adviser?.name || 'Unassigned')}</p>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Subject</th><th>Teacher</th><th>Schedule</th></tr></thead><tbody>
-        ${DB.data.subjects.filter(s => s.section === sec).map(s => `<tr><td><b>${esc(s.name)}</b></td><td class="muted">${esc(DB.teacher(s.teacher).name)}</td><td class="small num">${s.days.join('/')} ${fmtTime(s.start)}</td></tr>`).join('')}
-        </tbody></table></div>`, UI.pill(DB.sectionStudents(sec)[0]?.grade || '', 'brand'));
+      return UI.card(sec, `<p class="muted small" style="margin:-8px 0 14px">${DB.sectionStudents(sec).length} students · Adviser: ${esc(adviser?.name || 'Unassigned')}</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Course</th><th>Instructor</th><th>Schedule</th></tr></thead><tbody>
+        ${DB.studentSubjects({ section: sec }).map(s => `<tr><td><b>${esc(s.code)}</b><div class="muted small">${esc(s.name)}</div></td><td class="muted">${esc(DB.teacher(s.teacher).name)}</td><td class="small num">${s.days.length ? `${s.days.join('/')} ${fmtTime(s.start)}` : 'TBA'}</td></tr>`).join('')}
+        </tbody></table></div>`, UI.pill(DB.sectionStudents(sec)[0]?.year || '', 'brand'));
     }).join('')}</div>`;
   },
 
@@ -103,9 +102,9 @@ const adminViews = {
       <div class="split">
         ${UI.card('School information', `<form class="form-grid" onsubmit="event.preventDefault();saveSchool(this)">
           <label class="field span-2">School name<input class="input" name="name" value="${esc(s.name)}" required></label>
-          <label class="field">School year<input class="input" name="year" value="${esc(s.year)}" required></label>
+          <label class="field">Academic year<input class="input" name="year" value="${esc(s.year)}" required></label>
           <label class="field">Term<select class="input" name="term">${['1st Semester', '2nd Semester'].map(o => `<option ${o === s.term ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
-          <label class="field">Grading period<select class="input" name="period">${['1st Quarter', '2nd Quarter', '3rd Quarter', '4th Quarter'].map(o => `<option ${o === s.period ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+          <label class="field">Grading period<select class="input" name="period">${['Midterm', 'Final'].map(o => `<option ${o === s.period ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
           <label class="field">Address<input class="input" name="address" value="${esc(s.address)}"></label>
           <div class="span-2"><button class="btn btn-primary" type="submit">${icon('check')} Save changes</button></div>
         </form>`)}
@@ -145,29 +144,43 @@ function toggleUser(role, id) {
 
 function userModal() {
   Portal.modal('Add user', `
-    <label class="field">Role<select class="input" id="nu-role" onchange="document.getElementById('nu-extra').innerHTML=nuExtra(this.value)"><option>Student</option><option>Teacher</option></select></label>
+    <label class="field">Role<select class="input" id="nu-role" onchange="document.getElementById('nu-extra').innerHTML=nuExtra(this.value);nuYears()"><option>Student</option><option>Teacher</option></select></label>
     <label class="field">Full name<input class="input" id="nu-name" required></label>
     <div id="nu-extra">${nuExtra('Student')}</div>
     <div class="alert alert-info">${icon('key')}<span>Students get a university email and set their own password. Teachers get a temporary password, shown once.</span></div>`,
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="addUser()">Create account</button>`);
+  nuYears();
 }
 function nuExtra(role) {
-  const secs = [...new Set(DB.data.subjects.map(s => s.section))];
   return role === 'Student'
-    ? `<div class="form-grid"><label class="field">LRN<input class="input" id="nu-id" inputmode="numeric" maxlength="12" placeholder="12 digits"></label><label class="field">Section<select class="input" id="nu-sec">${secs.map(s => `<option>${s}</option>`).join('')}</select></label></div>`
+    ? `<div class="form-grid"><label class="field">Student ID<input class="input" id="nu-id" inputmode="numeric" maxlength="10" placeholder="e.g. 2026-10021"></label>
+        <label class="field">Program<select class="input" id="nu-prog" onchange="nuYears()">${PROGRAMS.map(([c, l]) => `<optgroup label="${esc(c)}">${l.map(([p]) => `<option>${esc(p)}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
+       <div class="form-grid"><label class="field">Year level<select class="input" id="nu-year" onchange="nuSections()"></select></label><label class="field">Section<select class="input" id="nu-sec"></select></label></div>`
     : `<div class="form-grid"><label class="field">Employee ID<input class="input" id="nu-id" placeholder="T-1004"></label><label class="field">Department<input class="input" id="nu-dept" placeholder="e.g. Filipino"></label></div>`;
+}
+// Year choices follow the program length (5 for BS Architecture); sections follow program + year.
+function nuYears() {
+  const y = document.getElementById('nu-year');
+  if (!y) return;
+  y.innerHTML = YEAR_LEVELS.slice(0, programYears(document.getElementById('nu-prog').value)).map(l => `<option>${l}</option>`).join('');
+  nuSections();
+}
+function nuSections() {
+  const prog = document.getElementById('nu-prog').value, year = document.getElementById('nu-year').value;
+  const secs = [...new Set(DB.data.students.filter(s => s.program === prog && s.year === year).map(s => s.section))];
+  document.getElementById('nu-sec').innerHTML = [...secs, 'To be assigned'].map(s => `<option>${esc(s)}</option>`).join('');
 }
 function addUser() {
   const role = document.getElementById('nu-role').value, name = document.getElementById('nu-name').value.trim(), id = document.getElementById('nu-id').value.trim().toUpperCase();
   if (!name) return Portal.toast('Enter the full name.');
-  if (role === 'Student' && !/^\d{12}$/.test(id)) return Portal.toast('LRN must be exactly 12 digits.');
+  if (role === 'Student' && !/^\d{4}-\d{5}$/.test(id)) return Portal.toast('Student ID must look like 2026-10021.');
   if (role === 'Teacher' && !/^T-\d{3,5}$/.test(id)) return Portal.toast('Employee ID must look like T-1004.');
   if (DB.student(id) || DB.teacher(id)) return Portal.toast('That ID is already in use.');
   const pw = Math.random().toString(36).slice(2, 10);
   if (role === 'Student') {
-    const sec = document.getElementById('nu-sec').value, ref = DB.sectionStudents(sec)[0];
+    const v = k => document.getElementById(k).value;
     if (DB.studentByEmail(emailFor(name, DB.school.domain))) return Portal.toast('A student with that university email already exists.');
-    DB.data.students.push({ id, name, grade: ref.grade, section: sec, strand: ref.strand, status: 'Pending', email: emailFor(name, DB.school.domain), guardian: '', attendance: { days: 0, present: 0, absent: 0, tardy: 0 }, assessment: ref.assessment, payments: [] });
+    DB.data.students.push({ id, name, year: v('nu-year'), program: v('nu-prog'), section: v('nu-sec'), status: 'Pending', email: emailFor(name, DB.school.domain), guardian: '', contact: '', address: '', attendance: { days: 0, present: 0, absent: 0, tardy: 0 } });
   } else {
     DB.data.teachers.push({ id, password: pw, name, dept: document.getElementById('nu-dept').value.trim() || '—', advisory: '', status: 'Active' });
   }
@@ -175,8 +188,8 @@ function addUser() {
   DB.save();
   const st = role === 'Student' && DB.student(id);
   Portal.modal('Account created', st
-    ? `<p><b>${esc(name)}</b> sets up their own password at the <b>/student/</b> portal using their university email and LRN.</p>
-       <dl class="kv"><dt>University email</dt><dd>${esc(st.email)}</dd><dt>LRN</dt><dd class="num">${esc(id)}</dd></dl>`
+    ? `<p><b>${esc(name)}</b> sets up their own password at the <b>/student/</b> portal using their university email and student ID.</p>
+       <dl class="kv"><dt>University email</dt><dd>${esc(st.email)}</dd><dt>Student ID</dt><dd class="num">${esc(id)}</dd><dt>Program</dt><dd>${esc(st.program)} · ${esc(st.year)}</dd></dl>`
     : `<p><b>${esc(name)}</b> can now sign in at the <b>/teacher/</b> portal.</p>
        <dl class="kv"><dt>Employee ID</dt><dd class="num">${esc(id)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`, `<button class="btn btn-primary" onclick="Portal.closeModal();Portal.refresh()">Done</button>`);
 }
@@ -203,7 +216,7 @@ function dropAnn(id) {
   DB.save(); Portal.refresh(); Portal.toast('Announcement removed.');
 }
 function saveSchool(f) {
-  Object.assign(DB.data.school, { name: f.name.value.trim(), year: f.year.value.trim(), term: f.term.value, period: f.period.value, address: f.address.value.trim() });
+  Object.assign(DB.data.school, { name: f.name.value.trim(), year: f.year.value.trim(), term: f.term.value, period: f.period.value, openTerm: f.period.value.toLowerCase(), address: f.address.value.trim() });
   log('updated school information');
   DB.save(); Portal.toast('School information saved.');
 }

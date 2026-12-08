@@ -1,6 +1,34 @@
-// Mock data shared by the three portals.
-// shortcut: lives in localStorage with plain-text demo passwords; replace with the real database + server auth in the database step.
-const DB_KEY = 'pulse.db.v2';
+// Mock data shared by the three portals, modelled on a college: semesters, Midterm and Final grades
+// on the 1.0–5.0 scale, credit units and a units-weighted GWA.
+// shortcut: lives in localStorage with demo passwords; replace with the real database + server auth in the database step.
+const DB_KEY = 'pulse.db.v3';
+
+// Colleges and undergraduate programs, from universityofbohol.edu.ph/programs-offered (Dec 2026).
+// years = length of the program; Architecture runs to 5th Year.
+const PROGRAMS = [
+  ['College of Arts, Sciences, and Education', [
+    ['BS Psychology', 4], ['BA English Language Studies', 4], ['BA Political Science', 4], ['BA Philosophy', 4],
+    ['Bachelor of Secondary Education major in English', 4], ['Bachelor of Secondary Education major in Filipino', 4],
+    ['Bachelor of Secondary Education major in Mathematics', 4], ['Bachelor of Secondary Education major in Social Studies', 4],
+    ['Bachelor of Secondary Education major in Science', 4], ['Bachelor of Elementary Education', 4], ['Bachelor of Early Childhood Education', 4],
+    ['Bachelor of Special Needs Education (Generalist)', 4], ['Bachelor of Physical Education', 4], ['Bachelor of Culture and Arts Education', 4]]],
+  ['College of Business and Accountancy', [
+    ['BS Accountancy', 4], ['BSBA major in Marketing Management', 4], ['BSBA major in Financial Management', 4],
+    ['BSBA major in Operations Management', 4], ['BSBA major in Human Resource Development Management', 4]]],
+  ['College of Engineering, Technology, Architecture, and Fine Arts', [
+    ['BS Civil Engineering – Structural', 4], ['BS Civil Engineering – Water Resources', 4], ['BS Geodetic Engineering', 4],
+    ['BS Electronics Engineering', 4], ['BS Electrical Engineering', 4], ['BS Industrial Engineering', 4], ['BS Mechanical Engineering', 4],
+    ['BS Computer Engineering', 4], ['BS Computer Science', 4], ['BS Aircraft Maintenance Technology', 4],
+    ['Associate in Aircraft Maintenance Technology', 2], ['BS Architecture', 5], ['BFA major in Visual Communication/Advertising', 4]]],
+  ['College of Hospitality Management, Tourism, and Nutrition', [['BS Hospitality Management', 4], ['BS Tourism Management', 4], ['BS Nutrition and Dietetics', 4]]],
+  ['College of Allied Health Sciences', [['BS Nursing', 4], ['BS Midwifery', 4]]],
+  ['College of Physical Therapy and Occupational Therapy', [['BS Physical Therapy', 4], ['BS Occupational Therapy', 4]]],
+  ['College of Pharmacy', [['BS Pharmacy', 4]]],
+  ['College of Criminal Justice', [['BS Criminology', 4]]],
+];
+const YEAR_LEVELS = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'];
+const programYears = name => PROGRAMS.flatMap(([, list]) => list).find(([p]) => p === name)?.[1] || 4;
+const programCollege = name => PROGRAMS.find(([, list]) => list.some(([p]) => p === name))?.[0] || '';
 
 // firstname.lastname@domain, e.g. 'Juan Miguel A. Dela Cruz' -> juan.delacruz@...
 function emailFor(name, domain) {
@@ -11,107 +39,137 @@ function emailFor(name, domain) {
 
 const SEED = (() => {
   const school = {
-    name: 'Northfield Integrated High School',
-    short: 'NIHS',
-    year: 'S.Y. 2026–2027',
+    name: 'University of Bohol',
+    short: 'UB',
+    year: 'A.Y. 2026–2027',
     term: '1st Semester',
-    period: '2nd Quarter',
-    address: 'Placeholder Street, Sample City',
+    currentTerm: '2026-1',
+    openTerm: 'midterm', // grading period instructors are encoding now: 'midterm' or 'final'
+    period: 'Midterm',
+    address: 'Tagbilaran City, Bohol',
     domain: 'universityofbohol.edu.ph',
   };
 
+  const terms = [
+    { id: '2026-1', label: '1st Semester, A.Y. 2026–2027' },
+    { id: '2025-2', label: '2nd Semester, A.Y. 2025–2026' },
+  ];
+
+  // Demo instructors (fictional), shown as "Last, First M." like the registrar's grade sheet.
   const teachers = [
-    { id: 'T-1001', password: 'teacher123', name: 'Engr. Ramon S. Bautista', dept: 'Mathematics', advisory: '12-Archimedes', status: 'Active' },
-    { id: 'T-1002', password: 'teacher123', name: 'Prof. Lourdes Alcala', dept: 'Science', advisory: '10-Rizal', status: 'Active' },
-    { id: 'T-1003', password: 'teacher123', name: 'Mr. Jose Galang', dept: 'English', advisory: '', status: 'Active' },
+    { id: 'T-1001', password: 'teacher123', name: 'Bautista, Ramon S.', dept: 'Computer Science', advisory: 'BSCS 3A', status: 'Active' },
+    { id: 'T-1002', password: 'teacher123', name: 'Alcala, Lourdes P.', dept: 'Architecture', advisory: 'BSARCH 5A', status: 'Active' },
+    { id: 'T-1003', password: 'teacher123', name: 'Galang, Jose R.', dept: 'Mathematics', advisory: '', status: 'Active' },
+    { id: 'T-1004', password: 'teacher123', name: 'Villareal, Teresa M.', dept: 'General Education', advisory: '', status: 'Active' },
   ];
 
   const admins = [
-    { id: 'ADM-01', password: 'admin123', name: 'Elena M. Cortes', title: 'School Registrar', status: 'Active' },
+    { id: 'ADM-01', password: 'admin123', name: 'Elena M. Cortes', title: 'University Registrar', status: 'Active' },
   ];
 
+  const sections = {
+    'BSCS 3A': { year: '3rd Year', program: 'BS Computer Science' },
+    'BSARCH 5A': { year: '5th Year', program: 'BS Architecture' },
+  };
+
+  const S = (code, name, units, teacher, section, term, days = [], start = '', end = '', room = '') => ({ code, name, units, teacher, section, term, days, start, end, room });
   const subjects = [
-    { code: 'PRECAL', name: 'Pre-Calculus', teacher: 'T-1001', section: '12-Archimedes', days: ['Mon', 'Wed'], start: '07:30', end: '09:30', room: 'Science Lab 3' },
-    { code: 'PHYS1', name: 'General Physics 1', teacher: 'T-1002', section: '12-Archimedes', days: ['Mon', 'Wed'], start: '09:45', end: '11:45', room: 'Physics Lab A' },
-    { code: 'ORALCOM', name: 'Oral Communication', teacher: 'T-1003', section: '12-Archimedes', days: ['Tue', 'Thu'], start: '07:30', end: '09:30', room: 'AVR 1' },
-    { code: 'EMPOW', name: 'Empowerment Technologies', teacher: 'T-1002', section: '12-Archimedes', days: ['Tue', 'Thu'], start: '13:00', end: '15:00', room: 'Computer Lab 5' },
-    { code: 'PEH1', name: 'PE and Health 1', teacher: 'T-1003', section: '12-Archimedes', days: ['Fri'], start: '08:00', end: '10:00', room: 'Gymnasium' },
-    { code: 'MATH10', name: 'Mathematics 10', teacher: 'T-1001', section: '10-Rizal', days: ['Mon', 'Wed', 'Fri'], start: '13:00', end: '14:00', room: 'Room 204' },
-    { code: 'SCI10', name: 'Science 10', teacher: 'T-1002', section: '10-Rizal', days: ['Tue', 'Thu'], start: '09:45', end: '11:15', room: 'Bio Lab 2' },
-    { code: 'ENG10', name: 'English 10', teacher: 'T-1003', section: '10-Rizal', days: ['Mon', 'Wed'], start: '07:30', end: '09:00', room: 'Room 204' },
+    // BSCS 3A · 1st Semester 2026–2027 (current)
+    S('CS 311A', 'Automata Theory and Formal Languages', 3, 'T-1001', 'BSCS 3A', '2026-1', ['Mon', 'Wed'], '08:00', '09:30', 'Lecture Room 302'),
+    S('CS 312A', 'Software Engineering 1', 3, 'T-1003', 'BSCS 3A', '2026-1', ['Mon', 'Wed'], '10:00', '11:30', 'Lecture Room 304'),
+    S('CS 313A Lab', 'Programming Languages Lab', 1, 'T-1001', 'BSCS 3A', '2026-1', ['Fri'], '13:00', '16:00', 'Computer Lab 1'),
+    S('CS 313A Lec', 'Programming Languages Lec', 2, 'T-1001', 'BSCS 3A', '2026-1', ['Tue', 'Thu'], '08:00', '09:30', 'Lecture Room 301'),
+    S('CSE 314T Lab', 'CS Elective 1 Lab', 1, 'T-1003', 'BSCS 3A', '2026-1', ['Sat'], '08:30', '11:30', 'Computer Lab 2'),
+    S('CSE 314T Lec', 'CS Elective 1 Lec', 2, 'T-1003', 'BSCS 3A', '2026-1', ['Tue', 'Thu'], '13:30', '15:00', 'Lecture Room 303'),
+    S('CSR 315', 'Methods of Research', 2, 'T-1004', 'BSCS 3A', '2026-1', ['Mon', 'Wed'], '13:30', '15:00', 'Lecture Room 205'),
+    S('EM 224N', 'Engineering Data Analysis', 3, 'T-1003', 'BSCS 3A', '2026-1', ['Fri'], '08:00', '11:00', 'Lecture Room 201'),
+    S('Ethics', 'Ethics', 3, 'T-1004', 'BSCS 3A', '2026-1', ['Tue', 'Thu'], '10:00', '11:30', 'Lecture Room 108'),
+    // BSARCH 5A · 1st Semester 2026–2027 (current)
+    S('ARCH 511', 'Architectural Design 9', 5, 'T-1002', 'BSARCH 5A', '2026-1', ['Mon', 'Wed'], '13:00', '17:00', 'Design Studio 2'),
+    S('ARCH 512', 'Professional Practice 2', 3, 'T-1002', 'BSARCH 5A', '2026-1', ['Tue', 'Thu'], '08:00', '09:30', 'Lecture Room 401'),
+    S('ARCH 513', 'Planning 2: Urban Design', 3, 'T-1002', 'BSARCH 5A', '2026-1', ['Tue', 'Thu'], '10:00', '11:30', 'Lecture Room 402'),
+    S('ARCH 514', 'Housing', 3, 'T-1003', 'BSARCH 5A', '2026-1', ['Fri'], '08:00', '11:00', 'Lecture Room 403'),
+    S('ARCH 515', 'Architectural Research Methods', 2, 'T-1004', 'BSARCH 5A', '2026-1', ['Sat'], '08:00', '10:00', 'Lecture Room 404'),
+    // Completed: 2nd Semester 2025–2026
+    S('CS 221', 'Object-Oriented Programming', 3, 'T-1001', 'BSCS 3A', '2025-2'),
+    S('CS 222', 'Discrete Structures 2', 3, 'T-1003', 'BSCS 3A', '2025-2'),
+    S('CS 223', 'Information Management', 3, 'T-1001', 'BSCS 3A', '2025-2'),
+    S('GE 106', 'Art Appreciation', 3, 'T-1004', 'BSCS 3A', '2025-2'),
+    S('PE 4', 'Physical Activities Towards Health and Fitness 4', 2, 'T-1004', 'BSCS 3A', '2025-2'),
+    S('ARCH 421', 'Architectural Design 8', 5, 'T-1002', 'BSARCH 5A', '2025-2'),
+    S('ARCH 422', 'Building Utilities 3', 3, 'T-1003', 'BSARCH 5A', '2025-2'),
+    S('ARCH 423', 'Professional Practice 1', 3, 'T-1002', 'BSARCH 5A', '2025-2'),
+    S('ARCH 424', 'Specifications Writing', 2, 'T-1004', 'BSARCH 5A', '2025-2'),
   ];
 
   const roster = {
-    '12-Archimedes': ['Juan Miguel A. Dela Cruz', 'Andrea L. Villanueva', 'Carlo P. Mendoza', 'Bea Marie S. Ocampo', 'Daniel R. Tan', 'Francine G. Lim', 'Gabriel T. Ramos', 'Hannah C. Uy', 'Ivan J. Navarro', 'Kristine A. Flores'],
-    '10-Rizal': ['Maria Clara S. Santos', 'Paolo M. Garcia', 'Patricia D. Reyes', 'Rafael B. Castillo', 'Sofia N. Aquino', 'Tristan E. Morales', 'Vanessa K. Domingo', 'Wesley F. Bautista'],
+    'BSCS 3A': ['Juan Miguel A. Dela Cruz', 'Andrea L. Villanueva', 'Carlo P. Mendoza', 'Bea Marie S. Ocampo', 'Daniel R. Tan', 'Francine G. Lim', 'Gabriel T. Ramos', 'Hannah C. Uy', 'Ivan J. Navarro', 'Kristine A. Flores'],
+    'BSARCH 5A': ['Maria Clara S. Santos', 'Paolo M. Garcia', 'Patricia D. Reyes', 'Rafael B. Castillo', 'Sofia N. Aquino', 'Tristan E. Morales', 'Vanessa K. Domingo', 'Wesley F. Bautista'],
   };
 
+  const POINTS = [1.0, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.5, 2.7, 3.0];
   const students = [];
   const grades = {};
   let n = 0;
   for (const [section, names] of Object.entries(roster)) {
     for (const name of names) {
       n++;
-      const id = String(109283746500 + n);
-      const g12 = section.startsWith('12');
       const absent = n % 4;
+      const id = `${section === 'BSCS 3A' ? '2024' : '2022'}-${String(10000 + n * 137).slice(-5)}`;
       students.push({
         id, name,
         // Only the two demo accounts start with a password; everyone else sets one up on first sign-in.
         ...(n === 1 || n === 11 ? { password: 'student123' } : {}),
-        grade: g12 ? 'Grade 12' : 'Grade 10',
+        ...sections[section],
         section,
-        strand: g12 ? 'STEM' : 'Junior High',
         status: n % 7 === 0 ? 'Pending' : 'Enrolled',
         email: emailFor(name, school.domain),
         guardian: 'Parent / Guardian of ' + name.split(' ')[0],
         contact: '0917-' + String(200 + n * 37).padStart(3, '0') + '-' + String(1000 + n * 413).slice(-4),
-        address: ['Poblacion I', 'San Isidro', 'Bagong Silang', 'Santa Cruz'][n % 4] + ', Sample City',
+        address: ['Poblacion I', 'Dao', 'Cogon', 'Mansasa'][n % 4] + ', Tagbilaran City',
         attendance: { days: 68, present: 68 - absent, absent, tardy: n % 3 },
-        assessment: g12 ? 12300 : 9800,
-        payments: [
-          { date: '2026-06-10', ref: 'OR-' + (40210 + n), desc: 'Enrollment down payment', amount: 5000 },
-          { date: '2026-09-02', ref: 'OR-' + (41580 + n), desc: 'Prelim installment', amount: g12 ? 3000 : 2500 },
-        ],
       });
       grades[id] = {};
       subjects.filter(s => s.section === section).forEach((s, i) => {
-        const base = 84 + ((n * 7 + i * 5) % 13);
-        // Grade 10 Q2 is left open so the teacher gradebook has work to show.
-        grades[id][s.code] = g12 ? { q1: base, q2: Math.min(99, base + ((n + i) % 4)) } : { q1: base };
+        const p = k => POINTS[(n * 5 + i * 3 + k) % POINTS.length];
+        if (s.term !== school.currentTerm) grades[id][s.code] = { midterm: p(0), final: p(1) };
+        else if (section === 'BSCS 3A' && i % 4 !== 3) grades[id][s.code] = { midterm: p(0) }; // BSARCH 5A midterms still to be encoded
       });
     }
   }
+  // One conditional grade cleared by re-examination, to show the Re-exam column.
+  grades[students[0].id]['CS 222'] = { midterm: 3.2, final: 3.6, reexam: 3.0 };
 
   const announcements = [
-    { id: 1, date: '2026-12-05', audience: 'all', author: 'Office of the Principal', title: 'Second quarter examinations', body: 'Examinations run from December 14 to 17. Review schedules are posted per section.' },
-    { id: 2, date: '2026-12-02', audience: 'students', author: 'Registrar', title: 'Report card release', body: 'Second quarter report cards are available in the portal once all grades are encoded.' },
-    { id: 3, date: '2026-11-28', audience: 'teachers', author: 'Academic Coordinator', title: 'Grade encoding deadline', body: 'All second quarter grades must be submitted by December 20, 5:00 PM.' },
-    { id: 4, date: '2026-11-20', audience: 'all', author: 'Student Affairs', title: 'Christmas break', body: 'Classes resume on January 5, 2027.' },
+    { id: 1, date: '2026-12-05', audience: 'all', author: 'Office of the University Registrar', title: 'Midterm examinations', body: 'Midterm examinations run from December 14 to 17. Check your class schedule for your exam rooms.' },
+    { id: 2, date: '2026-12-02', audience: 'students', author: 'Office of the University Registrar', title: 'Midterm grades release', body: 'Midterm grades will be viewable in PULSE once your instructors have encoded them.' },
+    { id: 3, date: '2026-11-28', audience: 'teachers', author: 'Office of Academic Affairs', title: 'Midterm grade encoding deadline', body: 'All midterm grades must be encoded by December 20, 5:00 PM.' },
+    { id: 4, date: '2026-11-20', audience: 'all', author: 'Office of Student Affairs', title: 'Christmas break', body: 'Classes resume on January 5, 2027.' },
   ];
 
   const events = [
-    { date: '2026-12-14', end: '2026-12-17', title: 'Second quarter examinations' },
-    { date: '2026-12-20', title: 'Christmas break begins' },
+    { date: '2026-12-14', end: '2026-12-17', title: 'Midterm examinations' },
+    { date: '2026-12-20', title: 'Midterm grade encoding deadline' },
+    { date: '2026-12-21', title: 'Christmas break begins' },
     { date: '2027-01-05', title: 'Classes resume' },
   ];
 
   const applications = [
-    { id: 'APP-2027-014', name: 'Lea Marie T. Cabrera', grade: 'Grade 11', track: 'ABM', date: '2026-12-04', status: 'Pending' },
-    { id: 'APP-2027-013', name: 'Noel J. Dizon', grade: 'Grade 7', track: 'Junior High', date: '2026-12-03', status: 'Pending' },
-    { id: 'APP-2027-012', name: 'Joanna P. Velasco', grade: 'Grade 11', track: 'STEM', date: '2026-12-01', status: 'Approved' },
-    { id: 'APP-2027-011', name: 'Marco A. Salazar', grade: 'Grade 9', track: 'Junior High', date: '2026-11-29', status: 'Pending' },
-    { id: 'APP-2027-010', name: 'Rina C. Yap', grade: 'Grade 11', track: 'HUMSS', date: '2026-11-27', status: 'Declined' },
+    { id: 'APP-2027-014', name: 'Lea Marie T. Cabrera', grade: '1st Year', track: 'BS Accountancy', date: '2026-12-04', status: 'Pending' },
+    { id: 'APP-2027-013', name: 'Noel J. Dizon', grade: '1st Year', track: 'BS Computer Science', date: '2026-12-03', status: 'Pending' },
+    { id: 'APP-2027-012', name: 'Joanna P. Velasco', grade: '1st Year', track: 'BS Nursing', date: '2026-12-01', status: 'Approved' },
+    { id: 'APP-2027-011', name: 'Marco A. Salazar', grade: '2nd Year (transferee)', track: 'BS Architecture', date: '2026-11-29', status: 'Pending' },
+    { id: 'APP-2027-010', name: 'Rina C. Yap', grade: '1st Year', track: 'BS Civil Engineering – Structural', date: '2026-11-27', status: 'Declined' },
   ];
 
   const activity = [
-    { date: '2026-12-08 09:12', who: 'Engr. Ramon S. Bautista', what: 'submitted Q2 grades for PRECAL · 12-Archimedes' },
+    { date: '2026-12-08 09:12', who: 'Bautista, Ramon S.', what: 'encoded midterm grades for CS 311A · BSCS 3A' },
     { date: '2026-12-07 16:40', who: 'Elena M. Cortes', what: 'approved application APP-2027-012' },
-    { date: '2026-12-07 10:05', who: 'Prof. Lourdes Alcala', what: 'recorded attendance for SCI10 · 10-Rizal' },
-    { date: '2026-12-06 14:22', who: 'Elena M. Cortes', what: 'posted announcement “Second quarter examinations”' },
+    { date: '2026-12-07 10:05', who: 'Alcala, Lourdes P.', what: 'recorded attendance for ARCH 512 · BSARCH 5A' },
+    { date: '2026-12-06 14:22', who: 'Elena M. Cortes', what: 'posted announcement “Midterm examinations”' },
   ];
 
-  return { school, teachers, admins, students, subjects, grades, announcements, events, applications, activity, attendanceLog: {} };
+  return { school, terms, teachers, admins, students, subjects, grades, announcements, events, applications, activity, attendanceLog: {} };
 })();
 
 const DB = {
@@ -119,43 +177,60 @@ const DB = {
   save() { try { localStorage.setItem(DB_KEY, JSON.stringify(this.data)); } catch { /* storage blocked: changes last for this visit only */ } },
   reset() { try { localStorage.removeItem(DB_KEY); } catch {} location.reload(); },
   get school() { return this.data.school; },
+  get current() { return this.data.school.currentTerm; },
+  termLabel(id) { return this.data.terms.find(t => t.id === id)?.label || id; },
   student(id) { return this.data.students.find(s => s.id === id); },
   studentByEmail(email) { return this.data.students.find(s => s.email.toLowerCase() === email.toLowerCase()); },
   teacher(id) { return this.data.teachers.find(t => t.id === id); },
   subject(code) { return this.data.subjects.find(s => s.code === code); },
   sectionStudents(section) { return this.data.students.filter(s => s.section === section); },
-  studentSubjects(st) { return this.data.subjects.filter(s => s.section === st.section); },
-  teacherSubjects(t) { return this.data.subjects.filter(s => s.teacher === t.id); },
+  studentSubjects(st, term = this.current) { return this.data.subjects.filter(s => s.section === st.section && s.term === term); },
+  teacherSubjects(t) { return this.data.subjects.filter(s => s.teacher === t.id && s.term === this.current); },
   gradeOf(studentId, code) { return (this.data.grades[studentId] || {})[code] || {}; },
-  paid(st) { return st.payments.reduce((a, p) => a + p.amount, 0); },
 };
 
-// Average of the quarters that have a grade; blank until at least one exists.
+// ---------- Grades: 1.0 (highest) to 3.0 (passing); above 3.0 needs re-exam; 5.0 failed ----------
+const isNum = v => typeof v === 'number' && !Number.isNaN(v);
+const TERMS = [['midterm', 'Midterm'], ['final', 'Final']];
+const fmtGrade = v => isNum(v) ? v.toFixed(1) : '';
+
+// Final grade = average of Midterm and Final grades, rounded to one decimal.
+// shortcut: equal weights; change here if the registrar uses a different formula.
 function finalGrade(g) {
-  const q = ['q1', 'q2', 'q3', 'q4'].map(k => g[k]).filter(v => typeof v === 'number');
-  return q.length ? Math.round(q.reduce((a, b) => a + b, 0) / q.length) : null;
+  return isNum(g.midterm) && isNum(g.final) ? Math.round((g.midterm + g.final) / 2 * 10) / 10 : null;
 }
-
-function generalAverage(st) {
-  const f = DB.studentSubjects(st).map(s => finalGrade(DB.gradeOf(st.id, s.code))).filter(v => v !== null);
-  return f.length ? (f.reduce((a, b) => a + b, 0) / f.length).toFixed(2) : '—';
+// Grade that counts: a conditional final grade is replaced by the re-exam result.
+function ratedGrade(g) {
+  const f = finalGrade(g);
+  return f !== null && f > 3 && f < 5 && isNum(g.reexam) ? g.reexam : f;
 }
-
-function descriptor(g) {
-  if (g === null) return '';
-  if (g >= 90) return 'Outstanding';
-  if (g >= 85) return 'Very Satisfactory';
-  if (g >= 80) return 'Satisfactory';
-  if (g >= 75) return 'Fairly Satisfactory';
-  return 'Did Not Meet Expectations';
+function remarks(g) {
+  const f = finalGrade(g);
+  if (f === null) return { text: isNum(g.midterm) ? 'In progress' : '', tone: 'neutral' };
+  if (f <= 3) return { text: 'Passed', tone: 'ok' };
+  if (f < 5) return isNum(g.reexam) ? (g.reexam <= 3 ? { text: 'Passed (re-exam)', tone: 'ok' } : { text: 'Failed', tone: 'bad' }) : { text: 'For re-exam', tone: 'warn' };
+  return { text: 'Failed', tone: 'bad' };
+}
+// Units-weighted average. For a finished semester it uses rated final grades; while the semester runs
+// it uses the latest encoded grading period (Final, else Midterm).
+function gwa(st, term = DB.current) {
+  const pick = g => ratedGrade(g) ?? (isNum(g.final) ? g.final : g.midterm);
+  const rows = DB.studentSubjects(st, term).map(s => [s.units, pick(DB.gradeOf(st.id, s.code))]).filter(([, v]) => isNum(v));
+  const units = rows.reduce((a, [u]) => a + u, 0);
+  return units ? Math.round(rows.reduce((a, [u, v]) => a + u * v, 0) / units * 100) / 100 : null;
 }
 
 // Local wall-clock time as 'YYYY-MM-DDTHH:MM:SS' (toISOString alone is UTC, 8 hours off in PH).
 const localStamp = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 19); };
-const peso = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2 });
 const fmtDate = d => new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
 const fmtTime = t => { const [h, m] = t.split(':').map(Number); return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const initials = name => name.replace(/^(Engr|Prof|Mr|Ms|Mrs|Dr)\.\s*/, '').split(' ').filter(w => /^[A-Z]/.test(w)).map(w => w[0]).slice(0, 2).join('');
+const firstName = name => name.includes(',') ? name.split(',')[1].trim().split(' ')[0] : name.split(' ')[0];
 
 // Self-check for the grade maths (runs once, logs only on failure).
-console.assert(finalGrade({ q1: 90, q2: 93 }) === 92 && finalGrade({}) === null && descriptor(74) === 'Did Not Meet Expectations', 'grade helpers broken');
+console.assert(
+  finalGrade({ midterm: 1.3, final: 1.6 }) === 1.5 && finalGrade({ midterm: 1.3 }) === null
+  && ratedGrade({ midterm: 3.2, final: 3.6, reexam: 3.0 }) === 3 && remarks({ midterm: 3.2, final: 3.6 }).text === 'For re-exam'
+  && remarks({ midterm: 5, final: 5 }).text === 'Failed' && remarks({ midterm: 1.0, final: 1.2 }).text === 'Passed'
+  && programYears('BS Architecture') === 5 && programYears('BS Computer Science') === 4,
+  'grade helpers broken');

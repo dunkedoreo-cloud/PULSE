@@ -1,9 +1,11 @@
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 const today = () => DAYS[(new Date().getDay() + 6) % 7] || 'Mon';
-const QUARTER = 'q2'; // quarter currently open for encoding
+const TERM = DB.school.openTerm; // grading period open for encoding ('midterm' | 'final')
+const TERM_LABEL = TERM === 'final' ? 'Final' : 'Midterm';
+const OTHER = TERM === 'final' ? 'midterm' : 'final';
 let gbSubject = null, atSubject = null;
 
-const missing = t => DB.teacherSubjects(t).reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[QUARTER] !== 'number').length, 0);
+const missing = t => DB.teacherSubjects(t).reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[TERM] !== 'number').length, 0);
 
 function subjectPicker(t, current, fn) {
   return `<div class="seg">${DB.teacherSubjects(t).map(s => `<button class="${s.code === current ? 'active' : ''}" onclick="${fn}('${s.code}')">${esc(s.code)} · ${esc(s.section)}</button>`).join('')}</div>`;
@@ -18,15 +20,15 @@ const teacherViews = {
     return `
       <div class="hero">
         <div>
-          <h1>Welcome back, ${esc(t.name.split(' ').slice(0, 2).join(' '))}</h1>
-          <p>${miss ? `${miss} grade entries are still open for ${DB.school.period}.` : 'All grades for this quarter are encoded.'} Deadline: December 20.</p>
+          <h1>Welcome back, ${esc(firstName(t.name))}</h1>
+          <p>${miss ? `${miss} grade entries are still open for ${DB.school.period}.` : `All ${DB.school.period.toLowerCase()} grades are encoded.`} Deadline: December 20.</p>
           <div class="hero-meta"><span>${esc(t.dept)} Department</span>${t.advisory ? `<span>Adviser · ${esc(t.advisory)}</span>` : ''}<span>${esc(t.id)}</span></div>
         </div>
         ${UI.btn('Open gradebook', 'clipboard', "Portal.go('gradebook')")}
       </div>
       <div class="grid grid-4">
-        ${UI.stat('layers', 'Classes handled', subs.length, `${new Set(subs.map(s => s.section)).size} sections`)}
-        ${UI.stat('users', 'Learners', learners)}
+        ${UI.stat('layers', 'Classes handled', subs.length, `${new Set(subs.map(s => s.section)).size} section(s)`)}
+        ${UI.stat('users', 'Students', learners)}
         ${UI.stat('clipboard', 'Grades to encode', miss, DB.school.period)}
         ${UI.stat('calendar', 'Classes today', todays.length, today())}
       </div>
@@ -42,10 +44,10 @@ const teacherViews = {
   classes(t) {
     return UI.pageHead('My classes', `${esc(DB.school.term)} · ${esc(DB.school.year)}`) + `<div class="grid grid-3">${DB.teacherSubjects(t).map(s => {
       const n = DB.sectionStudents(s.section).length;
-      const done = DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[QUARTER] === 'number').length;
+      const done = DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[TERM] === 'number').length;
       return `<div class="card class-card">
         <div class="top"><div><h3>${esc(s.name)}</h3><span class="muted small">${esc(s.code)}</span></div>${UI.pill(s.section, 'brand')}</div>
-        <div class="meta"><span>${icon('clock')}${s.days.join(', ')} · ${fmtTime(s.start)}–${fmtTime(s.end)}</span><span>${icon('building')}${esc(s.room)}</span><span>${icon('users')}${n} learners</span></div>
+        <div class="meta"><span>${icon('clock')}${s.days.join(', ')} · ${fmtTime(s.start)}–${fmtTime(s.end)}</span><span>${icon('building')}${esc(s.room)}</span><span>${icon('users')}${n} students</span></div>
         <div><div class="muted small" style="display:flex;justify-content:space-between;margin-bottom:6px"><span>${DB.school.period} grades</span><span class="num">${done}/${n}</span></div><div class="bar"><i style="width:${done / n * 100}%"></i></div></div>
         <div class="actions">${UI.btn('Gradebook', 'clipboard', `gbSubject='${s.code}';Portal.go('gradebook')`, 'btn-sm')}${UI.btn('Attendance', 'check', `atSubject='${s.code}';Portal.go('attendance')`, 'btn-sm btn-ghost')}</div>
       </div>`;
@@ -60,16 +62,17 @@ const teacherViews = {
     return UI.pageHead('Gradebook', `${esc(s.name)} · ${esc(s.section)} · encoding ${DB.school.period}`,
       UI.btn('Export', 'download', "Portal.toast('Export comes with the database step.')") + UI.btn('Save grades', 'check', 'saveGrades()', 'btn-primary')) + `
       <section class="card flush">
-        <div class="toolbar">${subjectPicker(t, s.code, 'pickGb')}<span class="spacer"></span><span class="muted small">Enter 60–100. Q1 is locked.</span></div>
+        <div class="toolbar">${subjectPicker(t, s.code, 'pickGb')}<span class="spacer"></span><span class="muted small">Enter 1.0–5.0 (one decimal). ${OTHER === 'final' ? 'Final opens after midterm.' : 'Midterm is locked.'}</span></div>
         <div class="table-wrap"><table class="table" id="gb">
-          <thead><tr><th>#</th><th>Learner</th><th class="c">Q1</th><th class="c">Q2</th><th class="c">Final</th><th>Remarks</th></tr></thead>
+          <thead><tr><th>#</th><th>Student</th><th class="c">Midterm</th><th class="c">Final</th><th class="c">Final grade</th><th>Remarks</th></tr></thead>
           <tbody>${rows.map((st, i) => {
             const g = DB.gradeOf(st.id, s.code), f = finalGrade(g);
             return `<tr data-id="${st.id}"><td class="muted num">${i + 1}</td>
               <td><div class="cell-main"><div class="avatar sm">${esc(initials(st.name))}</div><div><b>${esc(st.name)}</b><span class="num">${esc(st.id)}</span></div></div></td>
-              <td class="c num">${g.q1 ?? '—'}</td>
-              <td class="c"><input class="grade-input" inputmode="numeric" value="${g.q2 ?? ''}" aria-label="Q2 grade for ${esc(st.name)}" oninput="previewRow(this)"></td>
-              <td class="c num"><b class="final">${f ?? '—'}</b></td><td class="rem">${f === null ? '' : UI.pill(descriptor(f), f >= 75 ? 'ok' : 'bad')}</td></tr>`;
+              ${['midterm', 'final'].map(k => k === TERM
+                ? `<td class="c"><input class="grade-input" inputmode="decimal" maxlength="3" value="${fmtGrade(g[k])}" aria-label="${TERM_LABEL} grade for ${esc(st.name)}" oninput="previewRow(this)"></td>`
+                : `<td class="c num">${isNum(g[k]) ? fmtGrade(g[k]) : '—'}</td>`).join('')}
+              <td class="c num"><b class="final">${f === null ? '—' : fmtGrade(f)}</b></td><td class="rem">${remPill(g)}</td></tr>`;
           }).join('')}</tbody>
         </table></div>
       </section>`;
@@ -84,7 +87,7 @@ const teacherViews = {
     return UI.pageHead('Attendance', `${esc(s.name)} · ${esc(s.section)} · ${fmtDate(new Date())}`, UI.btn('Mark all present', 'check', 'markAll()') + UI.btn('Save attendance', 'check', 'saveAttendance()', 'btn-primary')) + `
       <section class="card flush">
         <div class="toolbar">${subjectPicker(t, s.code, 'pickAt')}<span class="spacer"></span><span class="muted small">P present · L late · A absent</span></div>
-        <div class="table-wrap"><table class="table" id="at"><thead><tr><th>#</th><th>Learner</th><th class="c">Status</th></tr></thead><tbody>
+        <div class="table-wrap"><table class="table" id="at"><thead><tr><th>#</th><th>Student</th><th class="c">Status</th></tr></thead><tbody>
         ${DB.sectionStudents(s.section).map((st, i) => `<tr data-id="${st.id}"><td class="muted num">${i + 1}</td>
           <td><div class="cell-main"><div class="avatar sm">${esc(initials(st.name))}</div><b>${esc(st.name)}</b></div></td>
           <td class="c"><div class="attend-btns">${['P', 'L', 'A'].map(k => `<button class="${log[st.id] === k ? 'on-' + k : ''}" data-k="${k}" onclick="setMark(this)" aria-label="${k}">${k}</button>`).join('')}</div></td></tr>`).join('')}
@@ -95,11 +98,11 @@ const teacherViews = {
   advisory(t) {
     if (!t.advisory) return UI.pageHead('Advisory class') + UI.card('No advisory class', UI.empty('You are not assigned as a class adviser this term.'));
     const list = DB.sectionStudents(t.advisory);
-    return UI.pageHead('Advisory class', `${esc(t.advisory)} · ${list.length} learners`) + `
+    return UI.pageHead('Advisory class', `${esc(t.advisory)} · ${list.length} students`) + `
       <section class="card flush"><div class="table-wrap"><table class="table">
-        <thead><tr><th>Learner</th><th>LRN</th><th class="c">Average</th><th class="c">Attendance</th><th>Enrollment</th></tr></thead>
+        <thead><tr><th>Student</th><th>Student ID</th><th class="c">GWA so far</th><th class="c">Attendance</th><th>Enrollment</th></tr></thead>
         <tbody>${list.map(st => `<tr><td><div class="cell-main"><div class="avatar sm">${esc(initials(st.name))}</div><b>${esc(st.name)}</b></div></td>
-          <td class="num muted">${esc(st.id)}</td><td class="c num"><b>${generalAverage(st)}</b></td>
+          <td class="num muted">${esc(st.id)}</td><td class="c num"><b>${gwa(st)?.toFixed(2) ?? '—'}</b></td>
           <td class="c num">${(st.attendance.present / st.attendance.days * 100).toFixed(0)}%</td><td>${UI.pill(st.status, UI.tone(st.status))}</td></tr>`).join('')}</tbody>
       </table></div></section>`;
   },
@@ -121,26 +124,29 @@ const teacherViews = {
 function pickGb(code) { gbSubject = code; Portal.refresh(); }
 function pickAt(code) { atSubject = code; Portal.refresh(); }
 
-function parseGrade(v) { const n = Number(v); return v.trim() === '' ? null : Number.isInteger(n) && n >= 60 && n <= 100 ? n : NaN; }
+// College scale: 1.0 (highest) to 5.0, one decimal. Blank = not encoded.
+function parseGrade(v) { v = v.trim(); return v === '' ? null : /^[1-5](\.\d)?$/.test(v) && Number(v) <= 5 ? Number(v) : NaN; }
+console.assert(parseGrade('1.3') === 1.3 && parseGrade('3') === 3 && parseGrade('') === null && Number.isNaN(parseGrade('5.5')) && Number.isNaN(parseGrade('85')) && Number.isNaN(parseGrade('1.25')), 'parseGrade');
+const remPill = g => { const r = remarks(g); return r.text ? UI.pill(r.text, r.tone) : ''; };
 
 function previewRow(input) {
   const tr = input.closest('tr'), g = parseGrade(input.value);
   input.classList.toggle('invalid', Number.isNaN(g));
-  const base = { ...DB.gradeOf(tr.dataset.id, gbSubject), [QUARTER]: Number.isNaN(g) || g === null ? undefined : g };
+  const base = { ...DB.gradeOf(tr.dataset.id, gbSubject), [TERM]: Number.isNaN(g) || g === null ? undefined : g };
   const f = finalGrade(base);
-  tr.querySelector('.final').textContent = f ?? '—';
-  tr.querySelector('.rem').innerHTML = f === null ? '' : UI.pill(descriptor(f), f >= 75 ? 'ok' : 'bad');
+  tr.querySelector('.final').textContent = f === null ? '—' : fmtGrade(f);
+  tr.querySelector('.rem').innerHTML = remPill(base);
 }
 
 function saveGrades() {
   const rows = [...document.querySelectorAll('#gb tbody tr')];
   const parsed = rows.map(tr => [tr.dataset.id, parseGrade(tr.querySelector('input').value)]);
-  if (parsed.some(([, g]) => Number.isNaN(g))) return Portal.toast('Fix the highlighted grades first (whole numbers 60–100).');
+  if (parsed.some(([, g]) => Number.isNaN(g))) return Portal.toast('Fix the highlighted grades first (1.0 to 5.0, one decimal).');
   for (const [id, g] of parsed) {
     const rec = ((DB.data.grades[id] ||= {})[gbSubject] ||= {});
-    g === null ? delete rec[QUARTER] : rec[QUARTER] = g;
+    g === null ? delete rec[TERM] : rec[TERM] = g;
   }
-  DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: Portal.user.name, what: `saved ${QUARTER.toUpperCase()} grades for ${gbSubject}` });
+  DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: Portal.user.name, what: `saved ${TERM_LABEL.toLowerCase()} grades for ${gbSubject}` });
   DB.save(); Portal.refresh(); Portal.toast('Grades saved. Students can now see them.');
 }
 
@@ -153,7 +159,7 @@ function saveAttendance() {
   const key = atSubject + ':' + localStamp().slice(0, 10), log = {};
   document.querySelectorAll('#at tbody tr').forEach(tr => { const on = tr.querySelector('[class^=on-]'); if (on) log[tr.dataset.id] = on.dataset.k; });
   DB.data.attendanceLog[key] = log;
-  DB.save(); Portal.toast(`Attendance saved for ${Object.keys(log).length} learners.`);
+  DB.save(); Portal.toast(`Attendance saved for ${Object.keys(log).length} students.`);
 }
 
 function postModal() {
@@ -181,8 +187,8 @@ Portal.start({
   audience: 'teachers',
   idLabel: 'Employee ID',
   idPlaceholder: 'e.g. T-1001',
-  searchHint: 'Search learners, classes…',
-  demo: [{ id: 'T-1002', password: 'teacher123', label: 'Science · Alcala' }, { id: 'T-1001', password: 'teacher123', label: 'Math · Bautista' }],
+  searchHint: 'Search students, classes…',
+  demo: [{ id: 'T-1001', password: 'teacher123', label: 'Computer Science · Bautista' }, { id: 'T-1002', password: 'teacher123', label: 'Architecture · Alcala' }],
   findUser: id => DB.teacher(id),
   authenticate: (id, pw) => { const t = DB.teacher(id.toUpperCase()); return t && t.password === pw && t.status === 'Active' ? t : null; },
   subtitle: t => `${t.dept} · ${t.id}`,
