@@ -619,28 +619,28 @@ html { scroll-behavior: smooth; }
 .class-card .actions { flex-wrap: wrap; }
 .class-card .meta span { min-width: 0; overflow-wrap: anywhere; }
 
-/* Maroon sidebar for the faculty and student portals (school colour). */
-:is(.role-teacher, .role-student) .sidebar { background: linear-gradient(180deg, var(--maroon) 0%, var(--maroon-700) 70%, var(--maroon-900) 100%); border-right: 0; }
-:is(.role-teacher, .role-student) .sidebar .brand { border-bottom-color: rgba(255, 255, 255, .12); }
-:is(.role-teacher, .role-student) .sidebar .brand-mark { background: #fff; color: var(--maroon); }
-:is(.role-teacher, .role-student) .sidebar .brand-text b { color: #fff; }
-:is(.role-teacher, .role-student) .sidebar .brand-text span { color: rgba(255, 255, 255, .7); }
-:is(.role-teacher, .role-student) .nav-label { color: rgba(255, 255, 255, .55); }
-:is(.role-teacher, .role-student) .nav-item { color: rgba(255, 255, 255, .82); }
-:is(.role-teacher, .role-student) .nav-item:hover { background: rgba(255, 255, 255, .1); color: #fff; }
-:is(.role-teacher, .role-student) .nav-item.active { background: #fff; color: var(--maroon); }
-:is(.role-teacher, .role-student) .nav-item.active::before { background: var(--gold); }
-:is(.role-teacher, .role-student) .nav-item:focus-visible { outline-color: #fff; }
-:is(.role-teacher, .role-student) .nav-badge { background: var(--gold); color: #fff; }
-:is(.role-teacher, .role-student) .nav-item.active .nav-badge { background: var(--maroon); }
-:is(.role-teacher, .role-student) .sidebar-foot { border-top-color: rgba(255, 255, 255, .12); }
-:is(.role-teacher, .role-student) .sidebar-foot .avatar { background: rgba(255, 255, 255, .16); color: #fff; }
-:is(.role-teacher, .role-student) .who b { color: #fff; }
-:is(.role-teacher, .role-student) .who span { color: rgba(255, 255, 255, .65); }
-:is(.role-teacher, .role-student) .sidebar-foot .icon-btn { color: rgba(255, 255, 255, .75); }
-:is(.role-teacher, .role-student) .sidebar-foot .icon-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+/* Maroon sidebar for all three portals (school colour). */
+:is(.role-teacher, .role-student, .role-admin) .sidebar { background: linear-gradient(180deg, var(--maroon) 0%, var(--maroon-700) 70%, var(--maroon-900) 100%); border-right: 0; }
+:is(.role-teacher, .role-student, .role-admin) .sidebar .brand { border-bottom-color: rgba(255, 255, 255, .12); }
+:is(.role-teacher, .role-student, .role-admin) .sidebar .brand-mark { background: #fff; color: var(--maroon); }
+:is(.role-teacher, .role-student, .role-admin) .sidebar .brand-text b { color: #fff; }
+:is(.role-teacher, .role-student, .role-admin) .sidebar .brand-text span { color: rgba(255, 255, 255, .7); }
+:is(.role-teacher, .role-student, .role-admin) .nav-label { color: rgba(255, 255, 255, .55); }
+:is(.role-teacher, .role-student, .role-admin) .nav-item { color: rgba(255, 255, 255, .82); }
+:is(.role-teacher, .role-student, .role-admin) .nav-item:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+:is(.role-teacher, .role-student, .role-admin) .nav-item.active { background: #fff; color: var(--maroon); }
+:is(.role-teacher, .role-student, .role-admin) .nav-item.active::before { background: var(--gold); }
+:is(.role-teacher, .role-student, .role-admin) .nav-item:focus-visible { outline-color: #fff; }
+:is(.role-teacher, .role-student, .role-admin) .nav-badge { background: var(--gold); color: #fff; }
+:is(.role-teacher, .role-student, .role-admin) .nav-item.active .nav-badge { background: var(--maroon); }
+:is(.role-teacher, .role-student, .role-admin) .sidebar-foot { border-top-color: rgba(255, 255, 255, .12); }
+:is(.role-teacher, .role-student, .role-admin) .sidebar-foot .avatar { background: rgba(255, 255, 255, .16); color: #fff; }
+:is(.role-teacher, .role-student, .role-admin) .who b { color: #fff; }
+:is(.role-teacher, .role-student, .role-admin) .who span { color: rgba(255, 255, 255, .65); }
+:is(.role-teacher, .role-student, .role-admin) .sidebar-foot .icon-btn { color: rgba(255, 255, 255, .75); }
+:is(.role-teacher, .role-student, .role-admin) .sidebar-foot .icon-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
 @media (min-width: 768px) and (max-width: 1023px) {
-  :is(.role-teacher, .role-student) .nav-label { background: rgba(255, 255, 255, .15); }
+  :is(.role-teacher, .role-student, .role-admin) .nav-label { background: rgba(255, 255, 255, .15); }
 }
 
 .back-link { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px -6px; padding: 6px 10px 6px 6px; border: 0; border-radius: 8px; background: none; color: var(--maroon); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -664,3 +664,20 @@ html { scroll-behavior: smooth; }
   .scrim { z-index: 45; }
   .sidebar { z-index: 50; }
 }
+
+/* Finishing touches shared by every portal. */
+.stat-ic { background: linear-gradient(135deg, var(--maroon-50), var(--maroon-100)); box-shadow: inset 0 0 0 1px rgba(122, 12, 22, .06); }
+.card.stat { position: relative; overflow: hidden; }
+.card.stat::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, var(--maroon), var(--gold)); opacity: 0; transition: opacity .2s ease; }
+@media (hover: hover) {
+  .card.stat:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(16, 24, 40, .08); border-color: var(--maroon-100); }
+  .card.stat:hover::after { opacity: 1; }
+}
+.card-head h2 { display: flex; align-items: center; gap: 8px; }
+.card-head h2::before { content: ''; width: 4px; height: 16px; border-radius: 2px; background: var(--maroon); flex: none; }
+.page-head h1 { letter-spacing: -.01em; }
+.btn-primary { box-shadow: 0 1px 2px rgba(122, 12, 22, .25), inset 0 -2px 0 rgba(0, 0, 0, .12); }
+.btn-primary:hover { filter: brightness(1.06); }
+.table tbody tr:hover td { background: var(--maroon-50); }
+::selection { background: var(--maroon-100); color: var(--maroon-900); }
+@media (prefers-reduced-motion: reduce) { .card.stat:hover { transform: none; } }
