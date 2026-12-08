@@ -28,6 +28,43 @@ function timetable(subjects, labelFn) {
   return html + '</div>';
 }
 
+const SCALE = [[90, 'Outstanding'], [85, 'Very Satisfactory'], [80, 'Satisfactory'], [75, 'Fairly Satisfactory'], [0, 'Did Not Meet Expectations']];
+const isNum = v => typeof v === 'number';
+const avgOf = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
+const daysFrom = d => Math.round((new Date(d) - new Date(localStamp().slice(0, 10))) / 864e5);
+let annFilter = 'all';
+
+function delta(d) {
+  if (d === null) return '<span class="muted">—</span>';
+  const tone = d > 0 ? 'up' : d < 0 ? 'down' : 'flat';
+  return `<span class="delta delta-${tone}">${d > 0 ? icon('trendUp') : d < 0 ? icon('trendDown') : ''}${d > 0 ? '+' : ''}${d}</span>`;
+}
+
+// Fee breakdown and installment plan are derived from the total assessment.
+// shortcut: fixed demo ratios and dates, replace with real fee tables in the database step.
+function feeItems(total) {
+  const parts = [['Tuition fee', .68], ['Laboratory fee', .14], ['Miscellaneous fee', .12]];
+  const items = parts.map(([n, r]) => [n, Math.round(total * r)]);
+  return [...items, ['Activities & publications', total - items.reduce((a, [, v]) => a + v, 0)]];
+}
+function installments(st) {
+  const down = Math.min(5000, st.assessment), rest = st.assessment - down, each = Math.floor(rest / 3);
+  const plan = [['Upon enrollment', '2026-06-10', down], ['Prelim', '2026-09-02', each], ['Midterm', '2026-12-15', each], ['Finals', '2027-03-10', rest - each * 2]];
+  let left = DB.paid(st), nextFound = false;
+  return plan.map(([name, date, amount]) => {
+    const covered = Math.min(amount, Math.max(0, left));
+    left -= amount;
+    let status = covered >= amount ? 'Paid' : daysFrom(date) < 0 ? 'Overdue' : nextFound ? 'Upcoming' : 'Due';
+    if (status === 'Due' || status === 'Overdue') nextFound = true;
+    return { name, date, amount, due: amount - covered, status };
+  });
+}
+console.assert(feeItems(12300).reduce((a, [, v]) => a + v, 0) === 12300, 'fee split must add up');
+console.assert(installments({ assessment: 12300, payments: [{ amount: 8000 }] }).map(i => i.status).join() === 'Paid,Paid,Due,Upcoming', 'installment allocation broken');
+
+function infoRow(ic, label, value) {
+  return `<div class="info-row"><span class="info-ic">${icon(ic)}</span><div><span>${esc(label)}</span><b>${value ? esc(value) : '<em class="muted">Not provided</em>'}</b></div></div>`;
+}
 const studentViews = {
   dashboard(st) {
     const pct = (st.attendance.present / st.attendance.days * 100).toFixed(1);
@@ -69,51 +106,109 @@ const studentViews = {
   },
 
   grades(st) {
-    const subs = DB.studentSubjects(st);
-    return UI.pageHead('Grades', `${esc(DB.school.term)} · ${esc(DB.school.year)}`, UI.btn('Print report card', 'printer', "self !== top ? Portal.toast('Printing works when the portal is opened on its own.') : window.print()")) + `
-      <div class="grid grid-3">
-        ${UI.stat('chart', 'General average', generalAverage(st))}
-        ${UI.stat('book', 'Subjects', subs.length)}
-        ${UI.stat('check', 'Status', 'Passing', 'All subjects 75 and above')}
-      </div>
+    const rows = DB.studentSubjects(st).map(s => {
+      const g = DB.gradeOf(st.id, s.code), f = finalGrade(g);
+      return { s, g, f, d: isNum(g.q1) && isNum(g.q2) ? g.q2 - g.q1 : null };
+    });
+    const graded = rows.filter(r => r.f !== null);
+    const avg = Number(generalAverage(st)) || null;
+    const qAvg = k => avgOf(rows.map(r => r.g[k]).filter(isNum));
+    const q1 = qAvg('q1'), q2 = qAvg('q2');
+    const best = graded.reduce((a, b) => (b.f > a.f ? b : a), graded[0]);
+    const low = graded.reduce((a, b) => (b.f < a.f ? b : a), graded[0]);
+    const failing = graded.filter(r => r.f < 75).length;
+    const print = "self !== top ? Portal.toast('Printing works when the portal is opened on its own.') : window.print()";
+
+    return UI.pageHead('Grades', `${esc(DB.school.term)} · ${esc(DB.school.year)} · ${esc(st.section)}`, UI.btn('Print report card', 'printer', print)) + `
+      <section class="card grade-summary">
+        <div class="ring" style="--p:${avg ? Math.max(0, (avg - 60) / 40 * 100) : 0}">
+          <div><b>${avg ? avg.toFixed(2) : '—'}</b><span>General average</span></div>
+        </div>
+        <div class="gs-main">
+          <div class="gs-title">${avg ? UI.pill(descriptor(Math.round(avg)), 'ok') : ''}${failing ? UI.pill(`${failing} subject${failing > 1 ? 's' : ''} below 75`, 'bad') : UI.pill('Passing all subjects', 'brand')}</div>
+          <div class="gs-grid">
+            <div><span>Quarter trend</span><b class="num">${q1 ? q1.toFixed(1) : '—'} ${icon('chevron')} ${q2 ? q2.toFixed(1) : '—'}</b>${q1 && q2 ? delta(Number((q2 - q1).toFixed(1))) : ''}</div>
+            <div><span>Highest</span><b>${best ? esc(best.s.name) : '—'}</b><em class="num">${best?.f ?? ''}</em></div>
+            <div><span>Needs focus</span><b>${low ? esc(low.s.name) : '—'}</b><em class="num">${low?.f ?? ''}</em></div>
+            <div><span>Subjects graded</span><b class="num">${graded.length} of ${rows.length}</b><em>${esc(DB.school.period)} open</em></div>
+          </div>
+        </div>
+      </section>
+
       <section class="card flush mt">
         <div class="card-head"><h2>Report card</h2>${UI.pill(DB.school.period + ' in progress', 'brand')}</div>
-        <div class="table-wrap"><table class="table">
-          <thead><tr><th>Subject</th><th>Teacher</th><th class="c">Q1</th><th class="c">Q2</th><th class="c">Q3</th><th class="c">Q4</th><th class="c">Final</th><th>Remarks</th></tr></thead>
-          <tbody>${subs.map(s => {
-            const g = DB.gradeOf(st.id, s.code), f = finalGrade(g);
+        <div class="table-wrap"><table class="table grades-table">
+          <thead><tr><th>Subject</th><th class="c">Q1</th><th class="c">Q2</th><th class="c">Q3</th><th class="c">Q4</th><th>Final grade</th><th class="c">Change</th><th>Remarks</th></tr></thead>
+          <tbody>${rows.map(({ s, g, f, d }) => {
             const q = k => `<td class="c num">${g[k] ?? '<span class="muted">—</span>'}</td>`;
-            return `<tr><td><div class="cell-main"><div><b>${esc(s.name)}</b><span>${esc(s.code)}</span></div></div></td>
-              <td class="muted">${esc(DB.teacher(s.teacher).name)}</td>${q('q1')}${q('q2')}${q('q3')}${q('q4')}
-              <td class="c num"><b>${f ?? '—'}</b></td><td>${f === null ? '' : UI.pill(descriptor(f), f >= 75 ? 'ok' : 'bad')}</td></tr>`;
+            return `<tr>
+              <td><div class="subj"><b>${esc(s.name)}</b><span>${esc(s.code)} · ${esc(DB.teacher(s.teacher).name)}</span></div></td>
+              ${q('q1')}${q('q2')}${q('q3')}${q('q4')}
+              <td><div class="final-cell"><b class="num">${f ?? '—'}</b><div class="bar ${f !== null && f < 75 ? 'bad' : ''}"><i style="width:${f ? Math.max(0, (f - 60) / 40 * 100) : 0}%"></i></div></div></td>
+              <td class="c">${delta(d)}</td>
+              <td>${f === null ? '<span class="muted">Pending</span>' : UI.pill(descriptor(f), f >= 75 ? 'ok' : 'bad')}</td></tr>`;
           }).join('')}</tbody>
         </table></div>
+        <div class="scale">
+          <span class="muted small">Grading scale</span>
+          ${SCALE.map(([min, label], i) => `<span class="scale-item"><b class="num">${i ? `${min}–${SCALE[i - 1][0] - 1}` : '90–100'}</b>${esc(label)}</span>`).join('').replace('0–74', 'Below 75')}
+        </div>
       </section>
       <p class="muted small mt">Final grade is the average of the quarters encoded so far. Grades are posted by your subject teachers.</p>`;
   },
-
   schedule(st) {
     return UI.pageHead('Class schedule', `${esc(st.section)} · ${esc(DB.school.term)}`, UI.btn('Download', 'download', "Portal.toast('Schedule download comes with the database step.')")) +
       `<section class="card flush"><div class="table-wrap">${timetable(DB.studentSubjects(st), s => s.room)}</div></section>`;
   },
 
   account(st) {
-    const paid = DB.paid(st), bal = st.assessment - paid;
-    return UI.pageHead('Account & payments', 'Assessment and payment history', UI.btn('Pay online', 'wallet', 'payModal()', 'btn-primary')) + `
-      <div class="grid grid-3">
-        ${UI.stat('file', 'Total assessment', peso(st.assessment))}
-        ${UI.stat('check', 'Amount paid', peso(paid))}
-        ${UI.stat('wallet', 'Balance', peso(bal), `<div class="bar gold" style="margin-top:8px"><i style="width:${paid / st.assessment * 100}%"></i></div>`)}
-      </div>
-      <section class="card flush mt">
-        <div class="card-head"><h2>Payment history</h2></div>
-        <div class="table-wrap"><table class="table">
-          <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th class="r">Amount</th><th></th></tr></thead>
-          <tbody>${st.payments.map(p => `<tr><td class="num">${fmtDate(p.date)}</td><td class="num">${esc(p.ref)}</td><td>${esc(p.desc)}</td><td class="r num"><b>${peso(p.amount)}</b></td><td class="r">${UI.btn('Receipt', 'download', `Portal.toast('Receipt ${esc(p.ref)} ready.')`, 'btn-ghost btn-sm')}</td></tr>`).join('')}</tbody>
-        </table></div>
-      </section>`;
-  },
+    const paid = DB.paid(st), bal = st.assessment - paid, pct = Math.min(100, paid / st.assessment * 100);
+    const plan = installments(st), next = plan.find(p => p.status === 'Due' || p.status === 'Overdue');
+    const fees = feeItems(st.assessment);
+    const tone = { Paid: 'ok', Due: 'warn', Overdue: 'bad', Upcoming: 'neutral' };
+    return UI.pageHead('Account & payments', `${esc(DB.school.term)} · ${esc(DB.school.year)}`, UI.btn('Statement of account', 'download', "Portal.toast('Statement download comes with the database step.')")) + `
+      <section class="card balance-card">
+        <div class="bc-main">
+          <span class="bc-label">Outstanding balance</span>
+          <b class="bc-amount num">${peso(bal)}</b>
+          <p>${bal <= 0 ? 'Your account is fully paid for this term.' : next ? `Next payment: <b>${peso(next.due)}</b> for ${esc(next.name)}, due <b>${fmtDate(next.date)}</b>${daysFrom(next.date) >= 0 ? ` (in ${daysFrom(next.date)} days)` : ' (overdue)'}` : ''}</p>
+        </div>
+        <div class="bc-progress">
+          <div class="bc-row"><span>Paid</span><b class="num">${peso(paid)}</b></div>
+          <div class="bar gold"><i style="width:${pct}%"></i></div>
+          <div class="bc-row muted small"><span>${pct.toFixed(0)}% of ${peso(st.assessment)}</span><span>${plan.filter(p => p.status === 'Paid').length} of ${plan.length} installments</span></div>
+        </div>
+        <div class="bc-actions">${bal > 0 ? UI.btn('Pay online', 'wallet', 'payModal()', 'btn-primary') : UI.pill('Fully paid', 'ok')}</div>
+      </section>
 
+      <div class="split mt">
+        <div class="stack">
+          ${UI.card('Payment schedule', `<ol class="steps">${plan.map(p => `
+            <li class="step step-${p.status.toLowerCase()}">
+              <span class="step-dot">${p.status === 'Paid' ? icon('check') : ''}</span>
+              <div class="grow"><b>${esc(p.name)}</b><span class="muted small">Due ${fmtDate(p.date)}</span></div>
+              <div class="r"><b class="num">${peso(p.amount)}</b>${p.status !== 'Paid' && p.due < p.amount ? `<span class="muted small num">${peso(p.due)} left</span>` : ''}</div>
+              ${UI.pill(p.status, tone[p.status])}
+            </li>`).join('')}</ol>`)}
+          <section class="card flush">
+            <div class="card-head"><h2>Payment history</h2><span class="muted small">${st.payments.length} payments</span></div>
+            <div class="table-wrap"><table class="table">
+              <thead><tr><th>Date</th><th>Official receipt</th><th>Description</th><th class="r">Amount</th><th></th></tr></thead>
+              <tbody>${st.payments.length ? st.payments.slice().reverse().map(p => `<tr><td class="num">${fmtDate(p.date)}</td><td class="num muted">${esc(p.ref)}</td><td>${esc(p.desc)}</td><td class="r num"><b>${peso(p.amount)}</b></td><td class="r"><button class="icon-btn" title="Download receipt" aria-label="Download receipt ${esc(p.ref)}" onclick="Portal.toast('Receipt ${esc(p.ref)} ready.')">${icon('download')}</button></td></tr>`).join('') : `<tr><td colspan="5">${UI.empty('No payments yet.')}</td></tr>`}</tbody>
+            </table></div>
+          </section>
+        </div>
+        <div class="stack">
+          ${UI.card('Assessment breakdown', `<ul class="fee-list">${fees.map(([n, v]) => `<li><span>${esc(n)}</span><b class="num">${peso(v)}</b></li>`).join('')}
+            <li class="fee-total"><span>Total assessment</span><b class="num">${peso(st.assessment)}</b></li></ul>`)}
+          ${UI.card('Ways to pay', `<div class="stack" style="gap:12px">
+            ${infoRow('wallet', 'Online', 'Pay online button, using your LRN as reference')}
+            ${infoRow('building', 'Cashier', 'Finance office, Mon–Fri, 8:00 AM – 5:00 PM')}
+            ${infoRow('file', 'Bank deposit', 'Upload the deposit slip under Documents')}
+          </div>`)}
+        </div>
+      </div>`;
+  },
   documents(st) {
     const reqs = st.requests || [];
     return UI.pageHead('Document requests', 'Request official school documents') + `
@@ -129,21 +224,74 @@ const studentViews = {
   },
 
   news() {
-    return UI.pageHead('Announcements', 'From your school') + UI.card('All announcements', UI.announcements(DB.data.announcements.filter(a => a.audience !== 'teachers')));
+    const all = DB.data.announcements.filter(a => a.audience !== 'teachers').sort((a, b) => b.date.localeCompare(a.date));
+    const kind = a => a.author.includes('·') ? 'class' : 'school';
+    const list = annFilter === 'all' ? all : all.filter(a => kind(a) === annFilter);
+    const isNew = a => daysFrom(a.date) >= -7;
+    const events = (DB.data.events || SEED.events).filter(e => daysFrom(e.end || e.date) >= 0);
+    const chip = (k, label) => `<button class="${annFilter === k ? 'active' : ''}" onclick="annFilter='${k}';Portal.refresh()">${label} <span class="muted">${k === 'all' ? all.length : all.filter(a => kind(a) === k).length}</span></button>`;
+    const item = (a, featured) => `
+      <article class="card ann ${featured ? 'ann-featured' : ''}">
+        <div class="feed-date"><b>${new Date(a.date).getDate()}</b><span>${new Date(a.date).toLocaleString('en', { month: 'short' })}</span></div>
+        <div class="ann-body">
+          <div class="ann-tags">${UI.pill(kind(a) === 'class' ? 'Class' : 'School-wide', kind(a) === 'class' ? 'neutral' : 'brand')}${isNew(a) ? UI.pill('New', 'warn') : ''}</div>
+          <h3>${esc(a.title)}</h3>
+          <p>${esc(a.body)}</p>
+          <span class="ann-meta">${icon(kind(a) === 'class' ? 'book' : 'building')}${esc(a.author)} · ${fmtDate(a.date)}</span>
+        </div>
+      </article>`;
+    return UI.pageHead('Announcements', 'Notices from your school and your teachers', `<div class="seg">${chip('all', 'All')}${chip('school', 'School-wide')}${chip('class', 'My classes')}</div>`) + `
+      <div class="split">
+        <div class="stack" style="gap:14px">${list.length ? list.map((a, i) => item(a, i === 0)).join('') : UI.card('Nothing here', UI.empty('No announcements in this category yet.'))}</div>
+        <div class="stack">
+          ${UI.card('Upcoming dates', events.length ? `<ul class="events">${events.map(e => `
+            <li><div class="ev-date"><b>${new Date(e.date).getDate()}</b><span>${new Date(e.date).toLocaleString('en', { month: 'short' })}</span></div>
+            <div class="grow"><b>${esc(e.title)}</b><span class="muted small">${e.end ? `${fmtDate(e.date)} – ${fmtDate(e.end)}` : fmtDate(e.date)}</span></div>
+            <span class="muted small num">${daysFrom(e.date) <= 0 ? 'Now' : `${daysFrom(e.date)}d`}</span></li>`).join('')}</ul>` : UI.empty('No upcoming dates.'))}
+          ${UI.card('Stay updated', `<p class="muted">New announcements appear here and on your dashboard. Check the portal at least once a day during exam weeks.</p>`)}
+        </div>
+      </div>`;
   },
 
   profile(st) {
-    return UI.pageHead('My profile', 'Contact the registrar to correct official records') + `
-      <div class="split">
-        ${UI.card('Personal information', `<dl class="kv">
-          <dt>Full name</dt><dd>${esc(st.name)}</dd><dt>LRN</dt><dd class="num">${esc(st.id)}</dd>
-          <dt>Grade & section</dt><dd>${esc(st.grade)} · ${esc(st.section)}</dd><dt>Track / strand</dt><dd>${esc(st.strand)}</dd>
-          <dt>Adviser</dt><dd>${esc(DB.data.teachers.find(t => t.advisory === st.section)?.name || '—')}</dd>
-          <dt>School email</dt><dd>${esc(st.email)}</dd><dt>Guardian</dt><dd>${esc(st.guardian)}</dd></dl>`)}
-        ${UI.card('Security', `<div class="stack" style="gap:10px">
-          <p class="muted">Change your password regularly. Never share it with classmates.</p>
-          ${UI.btn('Change password', 'key', "Portal.toast('Password change connects to the database step.')")}
-          ${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>`)}
+    const adviser = DB.data.teachers.find(t => t.advisory === st.section)?.name;
+    const a = st.attendance, pct = a.days ? a.present / a.days * 100 : 0;
+    return UI.pageHead('My profile', 'Your official school record. Contact the registrar to correct any details.', UI.btn('Request a correction', 'edit', "Portal.go('documents')")) + `
+      <section class="card profile-head">
+        <div class="avatar lg">${esc(initials(st.name))}</div>
+        <div class="ph-main">
+          <h2>${esc(st.name)}</h2>
+          <span class="muted num">LRN ${esc(st.id)}</span>
+          <div class="ph-tags">${UI.pill(`${st.grade} · ${st.section}`, 'brand')}${UI.pill(st.strand)}${UI.pill(st.status, UI.tone(st.status))}</div>
+        </div>
+        <div class="ph-stats">
+          <div><span>General average</span><b class="num">${generalAverage(st)}</b></div>
+          <div><span>Attendance</span><b class="num">${pct.toFixed(1)}%</b></div>
+          <div><span>Balance</span><b class="num">${peso(st.assessment - DB.paid(st))}</b></div>
+        </div>
+      </section>
+      <div class="split mt">
+        <div class="stack">
+          ${UI.card('Academic information', `<div class="info-grid">
+            ${infoRow('cap', 'Grade & section', `${st.grade} · ${st.section}`)}${infoRow('layers', 'Track / strand', st.strand)}
+            ${infoRow('user', 'Class adviser', adviser)}${infoRow('calendar', 'School year', `${DB.school.year} · ${DB.school.term}`)}
+          </div>`)}
+          ${UI.card('Contact & guardian', `<div class="info-grid">
+            ${infoRow('mail', 'School email', st.email)}${infoRow('phone', 'Mobile number', st.contact)}
+            ${infoRow('users', 'Parent / guardian', st.guardian)}${infoRow('building', 'Home address', st.address)}
+          </div>`)}
+        </div>
+        <div class="stack">
+          ${UI.card('Attendance', `<div class="att">
+            <div class="bar"><i style="width:${pct}%"></i></div>
+            <div class="att-grid"><div><b class="num">${a.present}</b><span>Present</span></div><div><b class="num">${a.absent}</b><span>Absent</span></div><div><b class="num">${a.tardy}</b><span>Late</span></div></div>
+            <p class="muted small">${a.days} school days so far this term.</p></div>`)}
+          ${UI.card('Account security', `<div class="stack" style="gap:12px">
+            ${infoRow('key', 'Password', 'Set by the school')}
+            ${infoRow('shield', 'Signed in on', 'This browser')}
+            <div class="sec-actions">${UI.btn('Change password', 'key', "Portal.toast('Password change connects to the database step.')")}${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>
+          </div>`)}
+        </div>
       </div>`;
   },
 };

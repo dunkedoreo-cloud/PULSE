@@ -56,6 +56,8 @@ const SEED = (() => {
         status: n % 7 === 0 ? 'Pending' : 'Enrolled',
         email: name.split(' ')[0].toLowerCase() + n + '@' + school.domain,
         guardian: 'Parent / Guardian of ' + name.split(' ')[0],
+        contact: '0917-' + String(200 + n * 37).padStart(3, '0') + '-' + String(1000 + n * 413).slice(-4),
+        address: ['Poblacion I', 'San Isidro', 'Bagong Silang', 'Santa Cruz'][n % 4] + ', Sample City',
         attendance: { days: 68, present: 68 - absent, absent, tardy: n % 3 },
         assessment: g12 ? 12300 : 9800,
         payments: [
@@ -79,6 +81,13 @@ const SEED = (() => {
     { id: 4, date: '2026-11-20', audience: 'all', author: 'Student Affairs', title: 'Christmas break', body: 'Classes resume on January 5, 2027.' },
   ];
 
+  const events = [
+    { date: '2026-12-14', end: '2026-12-17', title: 'Second quarter examinations' },
+    { date: '2026-12-15', title: 'Midterm installment due' },
+    { date: '2026-12-20', title: 'Christmas break begins' },
+    { date: '2027-01-05', title: 'Classes resume' },
+  ];
+
   const applications = [
     { id: 'APP-2027-014', name: 'Lea Marie T. Cabrera', grade: 'Grade 11', track: 'ABM', date: '2026-12-04', status: 'Pending' },
     { id: 'APP-2027-013', name: 'Noel J. Dizon', grade: 'Grade 7', track: 'Junior High', date: '2026-12-03', status: 'Pending' },
@@ -94,7 +103,7 @@ const SEED = (() => {
     { date: '2026-12-06 14:22', who: 'Elena M. Cortes', what: 'posted announcement “Second quarter examinations”' },
   ];
 
-  return { school, teachers, admins, students, subjects, grades, announcements, applications, activity, attendanceLog: {} };
+  return { school, teachers, admins, students, subjects, grades, announcements, events, applications, activity, attendanceLog: {} };
 })();
 
 const DB = {
