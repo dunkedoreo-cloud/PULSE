@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>EmpowerED · Design review</title>
+  <meta name="claude:search" content="Design review hub for a three-part school portal: separate student, faculty and administration sites with their own sign-in pages. Maroon and gold theme with outline icons, sidebar dashboards, gradebook, timetable and user management screens. Similar to a student information system or school LMS.">
+  <link rel="stylesheet" href="shared/portal.css">
+  <style>
+    body { display: grid; place-items: center; min-height: 100vh; padding: 32px 20px; }
+    .wrap { width: 100%; max-width: 960px; }
+    .note { margin: 8px 0 28px; }
+    .portal { display: grid; gap: 12px; align-content: start; transition: border-color .15s; }
+    .portal:hover { border-color: var(--maroon); }
+    .portal h2 { font-size: 18px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <span class="role-tag">Design review page, not part of the product</span>
+    <h1 style="font-size:30px;margin-top:14px">EmpowerED portals</h1>
+    <p class="muted note">In production each group only gets its own link. Demo passwords are on each sign-in page.</p>
+    <div class="grid grid-3" id="cards"></div>
+  </main>
+  <script src="shared/icons.js"></script>
+  <script>
+    document.getElementById('cards').innerHTML = [
+      ['student/index.html', 'cap', 'Student Portal', 'Grades, schedule, balance, document requests.'],
+      ['teacher/index.html', 'book', 'Faculty Portal', 'Gradebook, attendance, advisory class, announcements.'],
+      ['admin/index.html', 'shield', 'Administration', 'Accounts, enrollment, sections, school settings.'],
+    ].map(([href, i, t, d]) => `<a class="card portal" href="${href}"><div class="stat-ic">${icon(i)}</div><h2>${t}</h2><p class="muted">${d}</p><span class="link">Open ${icon('chevron')}</span></a>`).join('');
+  </script>
+</body>
+</html>

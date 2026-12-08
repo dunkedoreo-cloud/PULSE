@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "portals",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-c", "import http.server as h\nclass H(h.SimpleHTTPRequestHandler):\n    def end_headers(self):\n        self.send_header('Cache-Control','no-store'); super().end_headers()\nh.ThreadingHTTPServer(('',5517),H).serve_forever()"],
+      "port": 5517
+    }
+  ]
+}
