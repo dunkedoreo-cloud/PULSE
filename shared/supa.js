@@ -3,6 +3,8 @@
 const SUPABASE_URL = 'https://gehefyxmvmldbbxxewxy.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_ojgM2Pm4nBYGy0gxJbA0_g_ukmjtLYy'; // publishable key: safe in the browser, RLS protects the data
 const ROLE = location.pathname.match(/\/(student|teacher|admin)\//)?.[1] || 'student';
+// Old builds kept accounts in this browser only; drop that copy so it can never be mistaken for the database.
+try { localStorage.removeItem('pulse.db.v3'); } catch {}
 const ROLE_TABLE = { student: 'students', teacher: 'teachers', admin: 'admins' }[ROLE];
 
 // "Keep me signed in" keeps the session in localStorage; otherwise it ends when the browser closes.

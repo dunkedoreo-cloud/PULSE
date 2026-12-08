@@ -250,7 +250,7 @@ Portal.start({
       if (!YEAR_LEVELS.slice(0, programYears(v('program'))).includes(v('year'))) throw new Error('Choose your year level.');
       if (!STUDENT_ID.test(v('sid'))) throw new Error(STUDENT_ID_MSG);
       const state = await Supa.accountCheck(email, v('sid'));
-      if (state === 'id_taken') throw new Error('That student ID already has an account. Sign in instead.');
+      if (state === 'id_taken') throw new Error('That student ID is already registered to another student. Check the ID, or contact the registrar if it is yours.');
       if (state !== 'new') throw new Error('That university email already has an account. Sign in, or use “Set up your password” if the registrar added you.');
       // The database creates the student's row (Pending, section to be assigned) from these details.
       const st = await Supa.signUp(email, pw, { student_id: v('sid'), name, age: String(age), year: v('year'), program: v('program'), college: v('dept') });
