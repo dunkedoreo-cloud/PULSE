@@ -33,7 +33,8 @@ function timetable(subjects, labelFn) {
 const OCR_SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const DAY_MAP = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const TIME_RANGE = /(\d{1,2})\s*[:.;]\s*(\d{2})\s*([ap])?\.?\s*m?\.?\s*(?:-|–|—|~|to)\s*(\d{1,2})\s*[:.;]\s*(\d{2})\s*([ap])?\.?\s*m?\.?/i;
+// AM/PM is optional, and an "m" only counts after "a"/"p" (so "12:00 Music Hall" keeps its M).
+const TIME_RANGE = /(\d{1,2})\s*[:.;]\s*(\d{2})(?:\s*([ap])(?:\.?\s*m)?\.?(?![a-z]))?\s*(?:-|–|—|~|to)\s*(\d{1,2})\s*[:.;]\s*(\d{2})(?:\s*([ap])(?:\.?\s*m)?\.?(?![a-z]))?/i;
 const DAY_WORD = '(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\\.?';
 const DAYS_AT_END = new RegExp(`(${DAY_WORD}(?:\\s*[/,&+-]\\s*${DAY_WORD}|\\s+${DAY_WORD})*|\\b(?:mwf|tth|mw|th|m|t|w|f|s)(?:\\s*[/,]\\s*(?:th|m|t|w|f|s))*)\\s*$`, 'i');
 const CODE_RE = /^([A-Za-z]{2,5}\s?-?\d{2,4}[A-Za-z]?(?:\s+(?:lec|lab))?)\s+(.+)$/i;
@@ -96,8 +97,12 @@ console.assert((() => {
     'CS 313A Lab Programming Languages Lab Fri 1:00 PM - 4:00 PM Computer Lab 1',
     'CSE 314T Lab CS Elective 1 Lab Sat 8:30 AM - 11:30 AM Computer Lab 2',
     'Math 101 Algebra MWF 11:00 - 12:30 PM Rm 2',
+    'MUSIC 5 Choir and Ensemble Sat 9:00 - 12:00 Music Hall',
+    'BIO 1 Biology F 1:00 p.m. - 3:00 p.m. Auditorium',
   ].join('\n'));
-  return r.length === 5
+  return r.length === 7
+    && r[5].room === 'Music Hall' && r[5].start === '09:00' && r[5].end === '12:00'
+    && r[6].room === 'Auditorium' && r[6].start === '13:00' && r[6].days.join() === 'Fri'
     && r[0].code === 'CS 311A' && r[0].name === 'Automata Theory and Formal Languages' && r[0].days.join() === 'Mon,Wed' && r[0].start === '08:00' && r[0].end === '09:30' && r[0].room === 'Lecture Room 302'
     && r[1].name === 'Ethics' && r[1].days.join() === 'Tue,Thu'
     && r[2].code === 'CS 313A Lab' && r[2].start === '13:00' && r[2].end === '16:00'
