@@ -29,7 +29,7 @@ const studentViews = {
   dashboard(st) {
     const pct = (st.attendance.present / st.attendance.days * 100).toFixed(1);
     const subs = DB.studentSubjects(st), avg = gwa(st);
-    const ann = DB.data.announcements.filter(a => a.audience !== 'teachers').slice(0, 3);
+    const ann = DB.feedFor(st).slice(0, 3);
     return `
       <div class="hero">
         <div>
@@ -127,7 +127,7 @@ const studentViews = {
   },
 
   news() {
-    const all = DB.data.announcements.filter(a => a.audience !== 'teachers').sort((a, b) => b.date.localeCompare(a.date));
+    const all = DB.feedFor(Portal.user);
     const kind = a => a.author.includes('·') ? 'class' : 'school';
     const list = annFilter === 'all' ? all : all.filter(a => kind(a) === annFilter);
     const isNew = a => daysFrom(a.date) >= -7;
@@ -205,7 +205,7 @@ Portal.start({
   title: 'Student Portal',
   eyebrow: 'For enrolled students',
   tagline: 'Check your grades, class schedule and school announcements in one place.',
-  features: [['chart', 'Quarterly grades and report card'], ['calendar', 'Weekly class schedule'], ['scan', 'Scan a printed schedule into a subject list'], ['megaphone', 'School and class announcements']],
+  features: [['chart', 'Semester grades and GWA'], ['calendar', 'Weekly class schedule'], ['scan', 'Scan a printed schedule into a subject list'], ['megaphone', 'School and class announcements']],
   roleIcon: 'cap',
   audience: 'students',
   idLabel: 'University email',

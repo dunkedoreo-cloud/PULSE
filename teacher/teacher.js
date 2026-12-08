@@ -35,7 +35,7 @@ const teacherViews = {
           <li><div class="time-box">${fmtTime(s.start).replace(' ', '<span>')}</span></div>
           <div class="grow"><b>${esc(s.name)}</b><div class="muted small">${esc(s.section)} · ${esc(s.room)}</div></div>
           ${UI.btn('Attendance', 'check', `atSubject='${s.code}';Portal.go('attendance')`, 'btn-sm')}</li>`).join('')}</ul>` : UI.empty('No classes today.'))}
-        ${UI.card('Announcements', UI.announcements(DB.data.announcements.filter(a => a.audience !== 'students').slice(0, 3)), `<button class="link" onclick="Portal.go('news')">See all</button>`)}
+        ${UI.card('Announcements', UI.announcements(DB.feedFor(t).slice(0, 3)), `<button class="link" onclick="Portal.go('news')">See all</button>`)}
       </div>`;
   },
 
@@ -111,7 +111,7 @@ const teacherViews = {
 
   news(t) {
     return UI.pageHead('Announcements', 'School notices and posts to your classes', UI.btn('Post to class', 'plus', 'postModal()', 'btn-primary')) +
-      UI.card('All announcements', UI.announcements(DB.data.announcements.filter(a => a.audience !== 'students')));
+      UI.card('All announcements', UI.announcements(DB.feedFor(t)));
   },
 
   profile(t) {
@@ -175,7 +175,8 @@ function postModal() {
 function postAnn() {
   const title = document.getElementById('ann-title').value.trim(), body = document.getElementById('ann-body').value.trim();
   if (!title || !body) return Portal.toast('Add a title and a message.');
-  DB.data.announcements.unshift({ id: Date.now(), date: localStamp(), audience: 'students', author: `${Portal.user.name} · ${document.getElementById('ann-to').value}`, title, body });
+  const section = document.getElementById('ann-to').value;
+  DB.data.announcements.unshift({ id: Date.now(), date: localStamp(), audience: 'students', section, by: Portal.user.id, author: `${Portal.user.name} · ${section}`, title, body });
   DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Announcement posted.');
 }
 

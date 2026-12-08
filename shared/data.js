@@ -174,6 +174,17 @@ const SEED = (() => {
 
 const DB = {
   data: (() => { try { return JSON.parse(localStorage.getItem(DB_KEY)) || structuredClone(SEED); } catch { return structuredClone(SEED); } })(),
+  // Class posts belong to one section (older posts keep it in the author: "Name · Section").
+  annSection: a => a.section || (a.audience === 'students' && a.author.includes(' · ') ? a.author.split(' · ').pop() : ''),
+  // Announcements a user may see, newest first: students get school posts + their own section's class posts,
+  // teachers get staff/school posts + what they posted, admins see everything.
+  feedFor(u) {
+    const role = 'dept' in u ? 'teacher' : 'section' in u ? 'student' : 'admin';
+    return this.data.announcements.filter(a => role === 'admin' ? true
+      : role === 'teacher' ? a.audience !== 'students' || a.by === u.id || a.author.startsWith(u.name + ' · ')
+      : a.audience !== 'teachers' && (!this.annSection(a) || this.annSection(a) === u.section))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id);
+  },
   save() { try { localStorage.setItem(DB_KEY, JSON.stringify(this.data)); } catch { /* storage blocked: changes last for this visit only */ } },
   reset() { try { localStorage.removeItem(DB_KEY); } catch {} location.reload(); },
   get school() { return this.data.school; },
@@ -234,3 +245,17 @@ console.assert(
   && remarks({ midterm: 5, final: 5 }).text === 'Failed' && remarks({ midterm: 1.0, final: 1.2 }).text === 'Passed'
   && programYears('BS Architecture') === 5 && programYears('BS Computer Science') === 4,
   'grade helpers broken');
+
+console.assert((() => {
+  const keep = DB.data.announcements;
+  DB.data.announcements = [
+    { id: 1, date: '2026-12-01', audience: 'all', author: 'Registrar', title: 'a', body: '' },
+    { id: 2, date: '2026-12-02', audience: 'students', author: 'Alcala, Lourdes P. · BSARCH 5A', title: 'b', body: '' },
+    { id: 3, date: '2026-12-03', audience: 'students', section: 'BSCS 3A', by: 'T-1001', author: 'Bautista, Ramon S. · BSCS 3A', title: 'c', body: '' },
+    { id: 4, date: '2026-12-04', audience: 'teachers', author: 'Academic Affairs', title: 'd', body: '' }];
+  const ids = u => DB.feedFor(u).map(a => a.id).join();
+  const ok = ids({ id: 's', section: 'BSCS 3A' }) === '3,1' && ids({ id: 's', section: 'BSARCH 5A' }) === '2,1'
+    && ids({ id: 'T-1001', name: 'Bautista, Ramon S.', dept: 'CS' }) === '4,3,1' && ids({ id: 'ADM' }) === '4,3,2,1';
+  DB.data.announcements = keep;
+  return ok;
+})(), 'feedFor');

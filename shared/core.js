@@ -25,7 +25,63 @@ const Portal = {
     try { id = sessionStorage.getItem(this.key); } catch {}
     const user = id && cfg.findUser(id);
     document.title = `${cfg.title} · PULSE`;
+    // Live updates: another tab or portal on this browser saved the data (e.g. a teacher posted).
+    // shortcut: the storage event only reaches tabs on the same browser; other devices need the database step (realtime channel).
+    window.addEventListener('storage', e => { if (e.key === DB_KEY && e.newValue) this.sync(e.newValue); });
+    window.addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 4), { passive: true });
     user ? this.mount(user) : this.renderLogin();
+  },
+
+  sync(json) {
+    let next; try { next = JSON.parse(json); } catch { return; }
+    if (!this.user) { DB.data = next; return; }
+    const before = new Set(DB.feedFor(this.user).map(a => a.id));
+    DB.data = next;
+    this.user = [...next.students, ...next.teachers, ...next.admins].find(x => x.id === this.user.id) || this.user;
+    const fresh = DB.feedFor(this.user).filter(a => !before.has(a.id));
+    // Keep what the user is typing: only redraw when no field in the page has focus.
+    const typing = document.activeElement?.closest?.('#view') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (!typing) this.render(true); else this.updateBell();
+    fresh.slice(0, 3).forEach(a => this.notify(a));
+  },
+
+  seenKey() { return `pulse.seen.${this.cfg.role}.${this.user.id}`; },
+  unread() {
+    let seen = 0; try { seen = +localStorage.getItem(this.seenKey()) || 0; } catch {}
+    return DB.feedFor(this.user).filter(a => a.id > seen);
+  },
+  markSeen() {
+    const max = Math.max(0, ...DB.feedFor(this.user).map(a => a.id));
+    try { localStorage.setItem(this.seenKey(), max); } catch {}
+  },
+  updateBell() {
+    const n = this.unread().length, el = document.getElementById('bell-count');
+    if (!el) return;
+    el.textContent = n > 9 ? '9+' : n; el.hidden = !n;
+    document.getElementById('bell').setAttribute('aria-label', n ? `${n} new announcements` : 'Notifications');
+    document.title = `${n ? `(${n}) ` : ''}${this.cfg.title} · PULSE`;
+  },
+
+  // Pop-up card for a new announcement; stays while hovered, otherwise leaves after 9 seconds.
+  notify(a) {
+    let wrap = document.getElementById('notices');
+    if (!wrap) { wrap = document.createElement('div'); wrap.id = 'notices'; wrap.className = 'notice-wrap'; wrap.setAttribute('aria-live', 'polite'); document.body.append(wrap); }
+    const n = document.createElement('div');
+    n.className = 'notice';
+    n.innerHTML = `<div class="notice-ic">${icon('megaphone')}</div>
+      <div class="notice-body"><span class="notice-from">New announcement · ${esc(a.author)}</span><b>${esc(a.title)}</b><p>${esc(a.body.length > 120 ? a.body.slice(0, 120) + '…' : a.body)}</p>
+        <div class="notice-actions"><button class="btn btn-primary btn-sm" data-act="view">View</button><button class="btn btn-ghost btn-sm" data-act="close">Dismiss</button></div></div>
+      <button class="icon-btn notice-x" data-act="close" aria-label="Dismiss">${icon('x')}</button>`;
+    const close = () => { n.classList.add('out'); setTimeout(() => n.remove(), 250); };
+    let timer = setTimeout(close, 9000);
+    n.addEventListener('mouseenter', () => clearTimeout(timer));
+    n.addEventListener('mouseleave', () => { timer = setTimeout(close, 4000); });
+    n.addEventListener('click', e => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'view') { close(); this.go('news'); }
+      if (act === 'close') close();
+    });
+    wrap.prepend(n);
   },
 
   renderLogin(error = '', mode = 'signin') {
@@ -171,7 +227,7 @@ const Portal = {
             <div class="crumbs"><span>${esc(c.title)}</span>${icon('chevron')}<b id="crumb"></b></div>
             <label class="search">${icon('search')}<input placeholder="${esc(c.searchHint)}" onkeydown="if(event.key==='Enter')Portal.toast('Search connects to the database in the next step.')"></label>
             <div class="topbar-meta"><span class="term">${esc(DB.school.year)} · ${esc(DB.school.period)}</span></div>
-            <button class="icon-btn has-dot" title="Notifications" onclick="Portal.go('${c.nav.find(n => n.icon === 'megaphone')?.id || c.nav[0].id}')">${icon('bell')}</button>
+            <button class="icon-btn bell" id="bell" title="Notifications" aria-label="Notifications" onclick="Portal.go('${c.nav.find(n => n.icon === 'megaphone')?.id || c.nav[0].id}')">${icon('bell')}<em class="bell-count" id="bell-count" hidden></em></button>
             <div class="user-chip"><div class="avatar sm">${esc(initials(user.name))}</div><span>${esc(user.name.split(' ').slice(0, 2).join(' '))}</span></div>
           </header>
           <main class="content" id="view"></main>
@@ -184,7 +240,8 @@ const Portal = {
     this.render();
   },
 
-  render() {
+  // keep = live refresh: stay at the same scroll position and skip the entrance animation.
+  render(keep = false) {
     const c = this.cfg;
     const id = location.hash.slice(1);
     const view = c.nav.find(n => n.id === id) || c.nav[0];
@@ -192,10 +249,24 @@ const Portal = {
     document.getElementById('crumb').textContent = view.label;
     c.nav.filter(n => n.badge).forEach(n => { const el = document.querySelector(`[data-badge="${n.id}"]`), v = n.badge(this.user); el.textContent = v; el.hidden = !v; });
     const el = document.getElementById('view');
+    const y = scrollY;
+    if (view.id === 'news') this.markSeen();
     el.innerHTML = c.views[view.id](this.user);
-    el.scrollTop = 0;
-    window.scrollTo(0, 0);
+    this.updateBell();
+    if (keep) { window.scrollTo({ top: y, behavior: 'instant' }); return; }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
+    this.reveal(el);
     this.nav(false);
+  },
+
+  // Cards below the fold fade up as they scroll into view.
+  reveal(root) {
+    if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this._io ||= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); this._io.unobserve(e.target); } }), { rootMargin: '0px 0px -30px 0px' });
+    root.querySelectorAll('.card, .agenda-item, .subj-cards li').forEach(n => {
+      if (n.getBoundingClientRect().top > innerHeight) { n.classList.add('reveal'); this._io.observe(n); }
+    });
   },
 
   go(id) { location.hash = id; },
@@ -215,7 +286,7 @@ const Portal = {
     t.className = 'toast';
     t.innerHTML = `${icon('check')}<span>${esc(msg)}</span>`;
     wrap.append(t);
-    setTimeout(() => t.remove(), 3200);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 250); }, 3200);
   },
 
   modal(title, body, actions = '') {
@@ -231,7 +302,13 @@ const Portal = {
     m.addEventListener('click', e => { if (e.target === m) this.closeModal(); });
     document.body.append(m);
   },
-  closeModal() { document.getElementById('modal')?.remove(); },
+  // The closing modal loses its id at once, so a modal opened right after never finds the old one.
+  closeModal() {
+    const m = document.getElementById('modal');
+    if (!m) return;
+    m.removeAttribute('id'); m.classList.add('out');
+    setTimeout(() => m.remove(), 180);
+  },
 
   // In-page confirm, because the browser's confirm() is blocked in sandboxed frames.
   confirm(title, text, label, onYes) {
