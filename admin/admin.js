@@ -146,7 +146,7 @@ function userModal() {
     <label class="field">Role<select class="input" id="nu-role" onchange="document.getElementById('nu-extra').innerHTML=nuExtra(this.value);nuYears()"><option>Student</option><option>Teacher</option></select></label>
     <label class="field">Full name<input class="input" id="nu-name" required></label>
     <div id="nu-extra">${nuExtra('Student')}</div>
-    <div class="alert alert-info">${icon('key')}<span>Students get a university email and set their own password. Teachers get a temporary password, shown once.</span></div>`,
+    <div class="alert alert-info">${icon('key')}<span>Each new account gets a temporary password, shown once. Give it to the person so they can sign in and change it.</span></div>`,
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="addUser()">Create account</button>`);
   nuYears();
 }
@@ -190,14 +190,12 @@ async function addUser() {
   }
   log(`created ${role.toLowerCase()} account ${id}`);
   if (!await DB.save()) return;
-  if (role === 'Teacher') {
-    try { await Supa.createLoginFor(temail, pw, { employee_id: id }); }
-    catch (err) { return Portal.toast(`The faculty record was saved, but the login was not created: ${err.message}`); }
-  }
   const st = role === 'Student' && DB.student(id);
+  try { await Supa.createLoginFor(st ? st.email : temail, pw, st ? { student_id: id, mode: 'setup' } : { employee_id: id }); }
+  catch (err) { return Portal.toast(`The ${st ? 'student' : 'faculty'} record was saved, but the login was not created: ${err.message}`); }
   Portal.modal('Account created', st
-    ? `<p><b>${esc(name)}</b> sets up their own password at the <b>/student/</b> portal using their university email and student ID.</p>
-       <dl class="kv"><dt>University email</dt><dd>${esc(st.email)}</dd><dt>Student ID</dt><dd class="num">${esc(id)}</dd><dt>Program</dt><dd>${esc(st.program)} · ${esc(st.year)}</dd></dl>`
+    ? `<p><b>${esc(name)}</b> can now sign in at the <b>/student/</b> portal.</p>
+       <dl class="kv"><dt>University email</dt><dd>${esc(st.email)}</dd><dt>Student ID</dt><dd class="num">${esc(id)}</dd><dt>Program</dt><dd>${esc(st.program)} · ${esc(st.year)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`
     : `<p><b>${esc(name)}</b> can now sign in at the <b>/teacher/</b> portal.</p>
        <dl class="kv"><dt>Employee ID</dt><dd class="num">${esc(id)}</dd><dt>Email</dt><dd>${esc(temail)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`, `<button class="btn btn-primary" onclick="Portal.closeModal();Portal.refresh()">Done</button>`);
 }

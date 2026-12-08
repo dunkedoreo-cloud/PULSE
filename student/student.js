@@ -191,19 +191,6 @@ Portal.start({
   idHint: 'Use your @universityofbohol.edu.ph address.',
   idError: 'Use your university email. It must end with @universityofbohol.edu.ph.',
   signinHint: 'Sign in with your university email and the password you set.',
-  setup: {
-    verifyLabel: 'Student ID number',
-    verifyPlaceholder: 'e.g. 2024-10137 or 24-0419-773',
-    verifyHint: 'Only used once, to confirm the account is yours.',
-    // shortcut: the student ID stands in for an emailed verification code; turn on email confirmation in Supabase when real mail is set up.
-    async create(email, sid, pw) {
-      const state = await Supa.accountCheck(email, sid);
-      if (state === 'claimed') throw new Error('This account already has a password. Sign in instead, or ask the registrar to reset it.');
-      if (state === 'inactive') throw new Error('This account is inactive. Please contact the registrar.');
-      if (state !== 'claimable') throw new Error('We could not find a student with that university email and student ID. Check both, or contact the registrar.');
-      return Supa.signUp(email, pw, { student_id: sid, mode: 'setup' });
-    },
-  },
   // New student sign-up: department first, then only that department's programs, then year levels for that program.
   signup: {
     hint: 'For new University of Bohol students. Your section is assigned by the registrar after you sign up.',
@@ -260,7 +247,7 @@ Portal.start({
     },
   },
   searchHint: 'Search subjects, teachers…',
-  demo: [{ id: 'juan.delacruz@universityofbohol.edu.ph', password: 'student123', label: 'BSCS 3rd Year · Juan' }, { id: 'maria.santos@universityofbohol.edu.ph', password: 'student123', label: 'BS Arch 5th Year · Maria' }],
+  demo: [],
   subtitle: s => `${s.year} · ${s.section}`,
   nav: [
     { id: 'dashboard', label: 'Dashboard', icon: 'home', section: 'Overview' },

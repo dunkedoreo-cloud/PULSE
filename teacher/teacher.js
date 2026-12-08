@@ -329,7 +329,7 @@ Portal.start({
   idLabel: 'Employee ID',
   idPlaceholder: 'e.g. T-1001',
   searchHint: 'Search students, classes…',
-  demo: [{ id: 'T-1001', password: 'teacher123', label: 'Computer Science · Bautista' }, { id: 'T-1002', password: 'teacher123', label: 'Architecture · Alcala' }],
+  demo: [],
   subtitle: t => `${t.dept} · ${t.id}`,
   nav: [
     { id: 'dashboard', label: 'Dashboard', icon: 'home', section: 'Overview' },
