@@ -434,8 +434,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .confirm-table th { position: sticky; top: 0; z-index: 1; }
 .confirm-table td { padding: 6px 6px; }
 .confirm-table .input { height: 36px; padding: 0 8px; font-size: 13px; min-width: 90px; }
-.confirm-table td:nth-child(2) .input { min-width: 220px; }
-.confirm-table td:nth-child(4) .input { min-width: 150px; }
+.confirm-table td:nth-child(1) .input { min-width: 100px; }
+.confirm-table td:nth-child(2) .input { min-width: 280px; }
+.confirm-table td:nth-child(3) .input { min-width: 190px; }
+.confirm-table td:nth-child(4) .input { min-width: 110px; }
+.confirm-table td:nth-child(5) .input { min-width: 180px; }
+.confirm-table td:nth-child(6) .input { min-width: 150px; }
 .confirm-table .input.invalid { border-color: var(--bad); background: var(--bad-50); }
 .add-row { justify-self: start; }
 .source-note { margin-bottom: 16px; }
