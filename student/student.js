@@ -166,7 +166,7 @@ const studentViews = {
             <div class="att-grid"><div><b class="num">${a.present}</b><span>Present</span></div><div><b class="num">${a.absent}</b><span>Absent</span></div><div><b class="num">${a.tardy}</b><span>Late</span></div></div>
             <p class="muted small">${a.days} class days so far this semester.</p></div>`)}
           ${UI.card('Account security', `<div class="stack" style="gap:12px">
-            ${infoRow('key', 'Password', st.passwordHash ? 'Set by you' : 'Demo password')}
+            ${infoRow('key', 'Password', 'Set by you')}
             ${infoRow('shield', 'Signed in on', 'This browser')}
             <div class="sec-actions">${UI.btn('Change password', 'key', 'pwModal()')}${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>
           </div>`)}
@@ -195,15 +195,13 @@ Portal.start({
     verifyLabel: 'Student ID number',
     verifyPlaceholder: 'e.g. 2024-10137 or 24-0419-773',
     verifyHint: 'Only used once, to confirm the account is yours.',
-    // shortcut: the student ID stands in for an emailed verification code until the database step adds real email sending.
-    async create(email, lrn, pw) {
-      const st = DB.studentByEmail(email);
-      if (!st || st.id !== lrn) throw new Error('We could not find a student with that university email and student ID. Check both, or contact the registrar.');
-      if (st.password || st.passwordHash) throw new Error('This account already has a password. Sign in instead, or ask the registrar to reset it.');
-      if (st.status === 'Inactive') throw new Error('This account is inactive. Please contact the registrar.');
-      st.passwordHash = await hashPassword(pw);
-      DB.save();
-      return st;
+    // shortcut: the student ID stands in for an emailed verification code; turn on email confirmation in Supabase when real mail is set up.
+    async create(email, sid, pw) {
+      const state = await Supa.accountCheck(email, sid);
+      if (state === 'claimed') throw new Error('This account already has a password. Sign in instead, or ask the registrar to reset it.');
+      if (state === 'inactive') throw new Error('This account is inactive. Please contact the registrar.');
+      if (state !== 'claimable') throw new Error('We could not find a student with that university email and student ID. Check both, or contact the registrar.');
+      return Supa.signUp(email, pw, { student_id: sid, mode: 'setup' });
     },
   },
   // New student sign-up: department first, then only that department's programs, then year levels for that program.
@@ -251,25 +249,18 @@ Portal.start({
       if (!deptPrograms(v('dept')).some(([p]) => p === v('program'))) throw new Error('Choose a program from your department.');
       if (!YEAR_LEVELS.slice(0, programYears(v('program'))).includes(v('year'))) throw new Error('Choose your year level.');
       if (!STUDENT_ID.test(v('sid'))) throw new Error(STUDENT_ID_MSG);
-      if (DB.student(v('sid'))) throw new Error('That student ID already has an account. Sign in instead.');
-      if (DB.studentByEmail(email)) throw new Error('That university email already has an account. Sign in instead.');
-      const st = { id: v('sid'), name, age, year: v('year'), program: v('program'), college: v('dept'), section: 'To be assigned', status: 'Pending',
-        email, passwordHash: await hashPassword(pw), guardian: '', contact: '', address: '', attendance: { days: 0, present: 0, absent: 0, tardy: 0 } };
-      DB.data.students.push(st);
+      const state = await Supa.accountCheck(email, v('sid'));
+      if (state === 'id_taken') throw new Error('That student ID already has an account. Sign in instead.');
+      if (state !== 'new') throw new Error('That university email already has an account. Sign in, or use “Set up your password” if the registrar added you.');
+      // The database creates the student's row (Pending, section to be assigned) from these details.
+      const st = await Supa.signUp(email, pw, { student_id: v('sid'), name, age: String(age), year: v('year'), program: v('program'), college: v('dept') });
       DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: name, what: `signed up for ${v('program')} · ${v('year')}` });
-      DB.save();
-      return st;
+      await DB.save();
+      return DB.student(st.id); // the save reloaded DB.data, so fetch the fresh copy
     },
   },
   searchHint: 'Search subjects, teachers…',
   demo: [{ id: 'juan.delacruz@universityofbohol.edu.ph', password: 'student123', label: 'BSCS 3rd Year · Juan' }, { id: 'maria.santos@universityofbohol.edu.ph', password: 'student123', label: 'BS Arch 5th Year · Maria' }],
-  findUser: id => DB.student(id),
-  async authenticate(email, pw) {
-    const s = DB.studentByEmail(email);
-    if (s && !s.password && !s.passwordHash) throw new Error('You have not set a password yet. Choose “Set up your password” below.');
-    if (s?.status === 'Inactive') throw new Error('This account is inactive. Please contact the registrar.');
-    return s && (s.passwordHash ? s.passwordHash === await hashPassword(pw) : s.password === pw) ? s : null;
-  },
   subtitle: s => `${s.year} · ${s.section}`,
   nav: [
     { id: 'dashboard', label: 'Dashboard', icon: 'home', section: 'Overview' },

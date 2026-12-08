@@ -332,17 +332,17 @@ function saveScanned() {
   if (!rows.length) return Portal.toast('Add at least one subject.');
   const clash = clashes(rows);
   const note = clash.length ? ` Heads up: these classes overlap: ${clash.join('; ')}. Fix the times first if that is a misread.` : '';
-  Portal.confirm(clash.length ? 'Save with overlapping classes?' : 'Save this schedule?', `${rows.length} subject${rows.length > 1 ? 's' : ''} will be shown on your timetable and subject list. You can scan again or switch back to the school record at any time.${note}`, 'Save schedule', () => {
+  Portal.confirm(clash.length ? 'Save with overlapping classes?' : 'Save this schedule?', `${rows.length} subject${rows.length > 1 ? 's' : ''} will be shown on your timetable and subject list. You can scan again or switch back to the school record at any time.${note}`, 'Save schedule', async () => {
     const st = Portal.user;
     st.schedule = rows; st.scheduleSaved = localStamp();
-    DB.save(); Portal.go('schedule'); Portal.refresh();
+    if (!await DB.save()) return; Portal.go('schedule'); Portal.refresh();
     Portal.toast('Schedule saved.');
   });
 }
 function resetSchedule() {
-  Portal.confirm('Use the school record?', 'Your scanned schedule will be removed and the schedule from the school record shown instead.', 'Use school record', () => {
+  Portal.confirm('Use the school record?', 'Your scanned schedule will be removed and the schedule from the school record shown instead.', 'Use school record', async () => {
     const st = Portal.user; delete st.schedule; delete st.scheduleSaved;
-    DB.save(); Portal.refresh(); Portal.toast('Showing the school record.');
+    if (!await DB.save()) return; Portal.refresh(); Portal.toast('Showing the school record.');
   });
 }
 

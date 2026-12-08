@@ -1,43 +1,33 @@
 // Shared shell for the three portals: login, role-scoped session, sidebar layout, routing, toast, modal.
-// Each portal only reads its own session key and only checks its own user table, so a student
-// account cannot sign in to the teacher or admin portal. shortcut: this is client-side only, real
-// isolation comes from server auth + row-level security in the database step.
+// Each portal keeps its own Supabase session and only accepts accounts linked to its own table
+// (see shared/supa.js); the database's Row Level Security is what actually protects the data.
 const PULSE_MEANING = 'Portal for University Learners, Staff & Educators';
 
 // Password rules for accounts people set up themselves.
 const PW_RULES = [[p => p.length >= 8, 'At least 8 characters'], [p => /[A-Za-z]/.test(p) && /\d/.test(p), 'Letters and numbers'], [p => !/\s/.test(p) && p.length > 0, 'No spaces']];
 
-// SHA-256 so self-chosen passwords are never stored as plain text.
-// shortcut: unsalted client-side hash for the demo; the database step moves this to server auth.
-async function hashPassword(pw) {
-  if (!crypto?.subtle) throw new Error('This browser cannot set passwords securely. Open the portal over https.');
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pulse:' + pw));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const Portal = {
-  start(cfg) {
+  async start(cfg) {
     this.cfg = cfg;
-    this.key = 'pulse.session.' + cfg.role;
-    let id = null;
-    try { id = sessionStorage.getItem(this.key); } catch {}
-    const user = id && cfg.findUser(id);
     document.title = `${cfg.title} · PULSE`;
-    // Live updates: another tab or portal on this browser saved the data (e.g. a teacher posted).
-    // shortcut: the storage event only reaches tabs on the same browser; other devices need the database step (realtime channel).
-    window.addEventListener('storage', e => { if (e.key === DB_KEY && e.newValue) this.sync(e.newValue); });
     window.addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 4), { passive: true });
-    user ? this.mount(user) : this.renderLogin();
+    document.body.innerHTML = '<div class="empty" style="margin-top:30vh">Loading PULSE…</div>';
+    let user = null, error = '';
+    try { await Supa.loadPublic(); user = await Supa.enter(); } catch (err) { error = err.message; }
+    user ? this.mount(user) : this.renderLogin(error);
   },
 
-  sync(json) {
-    let next; try { next = JSON.parse(json); } catch { return; }
-    if (!this.user) { DB.data = next; return; }
+  // Points Portal.user at the freshly loaded copy of the signed-in user's row.
+  rebind() { this.user = DB.data[ROLE_TABLE].find(x => x.id === this.user.id) || this.user; },
+
+  // Live update from the database (e.g. a teacher posted): reload, redraw, pop up what is new.
+  async sync() {
+    if (!this.user) return;
     const before = new Set(DB.feedFor(this.user).map(a => a.id));
-    DB.data = next;
-    this.user = [...next.students, ...next.teachers, ...next.admins].find(x => x.id === this.user.id) || this.user;
+    try { await Supa.load(); } catch { return; }
+    this.rebind();
     const fresh = DB.feedFor(this.user).filter(a => !before.has(a.id));
     // Keep what the user is typing: only redraw when no field in the page has focus.
     const typing = document.activeElement?.closest?.('#view') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
@@ -148,10 +138,10 @@ const Portal = {
               <button class="btn btn-primary btn-block" type="submit">Sign in ${icon('chevron')}</button>
               ${c.setup ? `<p class="login-switch">First time signing in? <button type="button" class="link" id="to-setup">Set up your password</button></p>` : ''}
               ${c.signup ? `<p class="login-switch">New to the university? <button type="button" class="link" id="to-signup">Create an account</button></p>` : ''}
-              <div class="demo">
+              ${c.demo.length ? `<div class="demo">
                 <span class="muted">Demo accounts</span>
                 <div class="demo-list">${c.demo.map(d => `<button type="button" class="chip" data-id="${esc(d.id)}" data-pw="${esc(d.password)}">${esc(d.label)}</button>`).join('')}</div>
-              </div>`}
+              </div>` : ''}`}
             <p class="login-foot muted">${icon('shield')} For ${esc(c.audience)} only. Activity is logged.</p>
           </form>
         </section>
@@ -204,10 +194,11 @@ const Portal = {
           if (pw !== form.confirm.value) return this.renderLogin('The two passwords do not match.', mode);
           user = await c.setup.create(id, form.verify.value.trim(), pw);
         } else {
-          user = await c.authenticate(id, form.password.value);
-          if (!user) throw new Error(`That ${c.idLabel.toLowerCase()} and password do not match a ${c.audience.replace(/s$/, '')} account.`);
+          const email = c.idType === 'email' ? id : await Supa.loginEmail(id);
+          if (!email) throw new Error(`That ${c.idLabel.toLowerCase()} and password do not match a ${c.audience.replace(/s$/, '')} account.`);
+          user = await Supa.signIn(email, form.password.value, form.remember.checked);
         }
-        try { sessionStorage.setItem(this.key, user.id); } catch {}
+        if (!user) throw new Error('Could not sign you in. Please try again.');
         this._lastId = '';
         this.mount(user);
         if (setup) this.toast('Password created. Welcome to PULSE.');
@@ -221,6 +212,8 @@ const Portal = {
   mount(user) {
     const c = this.cfg;
     this.user = user;
+    this._unlisten?.();
+    this._unlisten = Supa.listen(() => this.sync());
     document.body.className = 'role-' + c.role;
     let section = '';
     const nav = c.nav.map(n => {
@@ -248,7 +241,7 @@ const Portal = {
           <header class="topbar">
             <button class="icon-btn menu-btn" onclick="Portal.nav(true)" aria-label="Open menu">${icon('menu')}</button>
             <div class="crumbs"><span>${esc(c.title)}</span>${icon('chevron')}<b id="crumb"></b></div>
-            <label class="search">${icon('search')}<input placeholder="${esc(c.searchHint)}" onkeydown="if(event.key==='Enter')Portal.toast('Search connects to the database in the next step.')"></label>
+            <label class="search">${icon('search')}<input placeholder="${esc(c.searchHint)}" onkeydown="if(event.key==='Enter')Portal.toast('Search is coming soon.')"></label>
             <div class="topbar-meta"><span class="term">${esc(DB.school.year)} · ${esc(DB.school.period)}</span></div>
             <button class="icon-btn bell" id="bell" title="Notifications" aria-label="Notifications" onclick="Portal.go('${c.nav.find(n => n.icon === 'megaphone')?.id || c.nav[0].id}')">${icon('bell')}<em class="bell-count" id="bell-count" hidden></em></button>
             <div class="user-chip"><div class="avatar sm">${esc(initials(user.name))}</div><span>${esc(user.name.split(' ').slice(0, 2).join(' '))}</span></div>
@@ -296,8 +289,9 @@ const Portal = {
   refresh() { this.render(); },
   nav(open) { document.body.classList.toggle('nav-open', open); },
 
-  logout() {
-    try { sessionStorage.removeItem(this.key); } catch {}
+  async logout() {
+    this._unlisten?.(); this._unlisten = null; this.user = null;
+    await Supa.signOut();
     history.replaceState(null, '', location.pathname);
     this.renderLogin();
   },
@@ -371,11 +365,13 @@ function pwModal() {
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="changePw()">Save password</button>`);
 }
 async function changePw() {
-  const st = Portal.user, cur = document.getElementById('pw-cur').value, pw = document.getElementById('pw-new').value;
-  const ok = st.passwordHash ? st.passwordHash === await hashPassword(cur) : st.password === cur;
-  if (!ok) return Portal.toast('Your current password is not correct.');
+  const cur = document.getElementById('pw-cur').value, pw = document.getElementById('pw-new').value;
   if (!PW_RULES.every(([t]) => t(pw))) return Portal.toast('The new password must have 8+ characters, letters and numbers, and no spaces.');
   if (pw !== document.getElementById('pw-conf').value) return Portal.toast('The new passwords do not match.');
-  st.passwordHash = await hashPassword(pw); delete st.password;
-  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Password changed.');
+  // Re-checking the current password stops someone at an unlocked screen from changing it.
+  const { error: wrong } = await sb.auth.signInWithPassword({ email: Portal.user.email, password: cur });
+  if (wrong) return Portal.toast('Your current password is not correct.');
+  const { error } = await sb.auth.updateUser({ password: pw });
+  if (error) return Portal.toast('Not saved: ' + error.message);
+  Portal.closeModal(); Portal.toast('Password changed.');
 }

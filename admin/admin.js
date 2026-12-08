@@ -112,7 +112,6 @@ const adminViews = {
           ${UI.card('Portal links', `<ul class="list">
             ${[['Students', 'student', 'cap'], ['Teachers', 'teacher', 'book'], ['Administrators', 'admin', 'shield']].map(([l, p, i]) => `<li><div class="stat-ic">${icon(i)}</div><div class="grow"><b>${l}</b><div class="muted small num">/${p}/</div></div></li>`).join('')}
           </ul><p class="muted small">Share only the matching link with each group. Accounts work only in their own portal.</p>`)}
-          ${UI.card('Demo data', `<p class="muted" style="margin-bottom:12px">Data is stored in this browser until the database is connected.</p>${UI.btn('Reset demo data', 'trash', "Portal.confirm('Reset demo data?', 'All changes made in this browser will be lost.', 'Reset', () => DB.reset())", 'btn-danger')}`)}
         </div>
       </div>`;
   },
@@ -129,17 +128,17 @@ function appTable(list) {
 
 function log(what) { DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: Portal.user.name, what }); }
 
-function decide(id, status) {
+async function decide(id, status) {
   DB.data.applications.find(a => a.id === id).status = status;
   log(`${status.toLowerCase()} application ${id}`);
-  DB.save(); Portal.refresh(); Portal.toast(`Application ${id} ${status.toLowerCase()}.`);
+  if (!await DB.save()) return; Portal.refresh(); Portal.toast(`Application ${id} ${status.toLowerCase()}.`);
 }
 
-function toggleUser(role, id) {
+async function toggleUser(role, id) {
   const rec = role === 'Student' ? DB.student(id) : DB.teacher(id);
   rec.status = rec.status === 'Inactive' ? (role === 'Student' ? 'Enrolled' : 'Active') : 'Inactive';
   log(`set ${rec.name} to ${rec.status}`);
-  DB.save(); Portal.refresh(); Portal.toast(`${rec.name} is now ${rec.status.toLowerCase()}.`);
+  if (!await DB.save()) return; Portal.refresh(); Portal.toast(`${rec.name} is now ${rec.status.toLowerCase()}.`);
 }
 
 function userModal() {
@@ -156,7 +155,8 @@ function nuExtra(role) {
     ? `<div class="form-grid"><label class="field">Student ID<input class="input" id="nu-id" maxlength="16" placeholder="e.g. 2026-10021 or 24-0419-773" spellcheck="false"></label>
         <label class="field">Program<select class="input" id="nu-prog" onchange="nuYears()">${PROGRAMS.map(([c, l]) => `<optgroup label="${esc(c)}">${l.map(([p]) => `<option>${esc(p)}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
        <div class="form-grid"><label class="field">Year level<select class="input" id="nu-year" onchange="nuSections()"></select></label><label class="field">Section<select class="input" id="nu-sec"></select></label></div>`
-    : `<div class="form-grid"><label class="field">Employee ID<input class="input" id="nu-id" placeholder="T-1004"></label><label class="field">Department<input class="input" id="nu-dept" placeholder="e.g. Filipino"></label></div>`;
+    : `<div class="form-grid"><label class="field">Employee ID<input class="input" id="nu-id" placeholder="T-1004"></label><label class="field">Department<input class="input" id="nu-dept" placeholder="e.g. Filipino"></label></div>
+       <label class="field">University email<input class="input" id="nu-email" type="email" placeholder="first.last@universityofbohol.edu.ph" spellcheck="false"></label>`;
 }
 // Year choices follow the program length (5 for BS Architecture); sections follow program + year.
 function nuYears() {
@@ -170,28 +170,36 @@ function nuSections() {
   const secs = [...new Set(DB.data.students.filter(s => s.program === prog && s.year === year).map(s => s.section))];
   document.getElementById('nu-sec').innerHTML = [...secs, 'To be assigned'].map(s => `<option>${esc(s)}</option>`).join('');
 }
-function addUser() {
+async function addUser() {
   const role = document.getElementById('nu-role').value, name = document.getElementById('nu-name').value.trim(), id = document.getElementById('nu-id').value.trim().toUpperCase();
   if (!name) return Portal.toast('Enter the full name.');
   if (role === 'Student' && !STUDENT_ID.test(id)) return Portal.toast(STUDENT_ID_MSG);
   if (role === 'Teacher' && !/^T-\d{3,5}$/.test(id)) return Portal.toast('Employee ID must look like T-1004.');
   if (DB.student(id) || DB.teacher(id)) return Portal.toast('That ID is already in use.');
-  const pw = Math.random().toString(36).slice(2, 10);
+  const temail = role === 'Teacher' && document.getElementById('nu-email').value.trim().toLowerCase();
+  if (role === 'Teacher' && !UNI_EMAIL.test(temail)) return Portal.toast('Enter the teacher\'s @universityofbohol.edu.ph email.');
+  if (role === 'Teacher' && DB.data.teachers.some(t => t.email === temail)) return Portal.toast('A teacher with that email already exists.');
+  // Temporary password: 8 random letters plus 2 digits, from the browser's secure random source.
+  const rnd = crypto.getRandomValues(new Uint32Array(10)), pw = [...rnd].map((n, i) => i < 8 ? 'abcdefghjkmnpqrstuvwxyz'[n % 23] : n % 10).join('');
   if (role === 'Student') {
     const v = k => document.getElementById(k).value;
     if (DB.studentByEmail(emailFor(name, DB.school.domain))) return Portal.toast('A student with that university email already exists.');
     DB.data.students.push({ id, name, year: v('nu-year'), program: v('nu-prog'), section: v('nu-sec'), status: 'Pending', email: emailFor(name, DB.school.domain), guardian: '', contact: '', address: '', attendance: { days: 0, present: 0, absent: 0, tardy: 0 } });
   } else {
-    DB.data.teachers.push({ id, password: pw, name, dept: document.getElementById('nu-dept').value.trim() || '—', advisory: '', status: 'Active' });
+    DB.data.teachers.push({ id, name, email: temail, dept: document.getElementById('nu-dept').value.trim() || '—', advisory: '', status: 'Active' });
   }
   log(`created ${role.toLowerCase()} account ${id}`);
-  DB.save();
+  if (!await DB.save()) return;
+  if (role === 'Teacher') {
+    try { await Supa.createLoginFor(temail, pw, { employee_id: id }); }
+    catch (err) { return Portal.toast(`The faculty record was saved, but the login was not created: ${err.message}`); }
+  }
   const st = role === 'Student' && DB.student(id);
   Portal.modal('Account created', st
     ? `<p><b>${esc(name)}</b> sets up their own password at the <b>/student/</b> portal using their university email and student ID.</p>
        <dl class="kv"><dt>University email</dt><dd>${esc(st.email)}</dd><dt>Student ID</dt><dd class="num">${esc(id)}</dd><dt>Program</dt><dd>${esc(st.program)} · ${esc(st.year)}</dd></dl>`
     : `<p><b>${esc(name)}</b> can now sign in at the <b>/teacher/</b> portal.</p>
-       <dl class="kv"><dt>Employee ID</dt><dd class="num">${esc(id)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`, `<button class="btn btn-primary" onclick="Portal.closeModal();Portal.refresh()">Done</button>`);
+       <dl class="kv"><dt>Employee ID</dt><dd class="num">${esc(id)}</dd><dt>Email</dt><dd>${esc(temail)}</dd><dt>Temporary password</dt><dd class="num">${esc(pw)}</dd></dl>`, `<button class="btn btn-primary" onclick="Portal.closeModal();Portal.refresh()">Done</button>`);
 }
 
 function annModal() {
@@ -201,24 +209,24 @@ function annModal() {
     <label class="field">Message<textarea id="an-body" maxlength="800"></textarea></label>`,
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="publishAnn()">Publish</button>`);
 }
-function publishAnn() {
+async function publishAnn() {
   const title = document.getElementById('an-title').value.trim(), body = document.getElementById('an-body').value.trim();
   if (!title || !body) return Portal.toast('Add a title and a message.');
   DB.data.announcements.unshift({ id: Date.now(), date: localStamp(), audience: document.getElementById('an-aud').value, author: Portal.user.title, title, body });
   log(`posted announcement “${title}”`);
-  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Announcement published.');
+  if (!await DB.save()) return; Portal.closeModal(); Portal.refresh(); Portal.toast('Announcement published.');
 }
 function removeAnn(id) {
   Portal.confirm('Remove announcement?', 'Students and teachers will no longer see it.', 'Remove', () => dropAnn(id));
 }
-function dropAnn(id) {
+async function dropAnn(id) {
   DB.data.announcements = DB.data.announcements.filter(a => a.id !== id);
-  DB.save(); Portal.refresh(); Portal.toast('Announcement removed.');
+  if (!await DB.save()) return; Portal.refresh(); Portal.toast('Announcement removed.');
 }
-function saveSchool(f) {
+async function saveSchool(f) {
   Object.assign(DB.data.school, { name: f.name.value.trim(), year: f.year.value.trim(), term: f.term.value, period: f.period.value, openTerm: f.period.value.toLowerCase(), address: f.address.value.trim() });
   log('updated school information');
-  DB.save(); Portal.toast('School information saved.');
+  if (!await DB.save()) return; Portal.toast('School information saved.');
 }
 
 Portal.start({
@@ -232,9 +240,7 @@ Portal.start({
   idLabel: 'Admin ID',
   idPlaceholder: 'e.g. ADM-01',
   searchHint: 'Search users, applications…',
-  demo: [{ id: 'ADM-01', password: 'admin123', label: 'Registrar · Cortes' }],
-  findUser: id => DB.data.admins.find(a => a.id === id),
-  authenticate: (id, pw) => { const a = DB.data.admins.find(x => x.id === id.toUpperCase()); return a && a.password === pw ? a : null; },
+  demo: [], // no demo login: the registrar account has full access to real student records
   subtitle: a => a.title,
   nav: [
     { id: 'overview', label: 'Overview', icon: 'home', section: 'Overview' },

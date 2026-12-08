@@ -1,6 +1,9 @@
-const TERM = DB.school.openTerm; // grading period open for encoding ('midterm' | 'final')
-const TERM_LABEL = TERM === 'final' ? 'Final' : 'Midterm';
-const OTHER = TERM === 'final' ? 'midterm' : 'final';
+// Grading period open for encoding ('midterm' | 'final'). Getters, because the school settings arrive from the database after this file runs.
+Object.defineProperties(globalThis, {
+  TERM: { get: () => DB.school.openTerm },
+  TERM_LABEL: { get: () => TERM === 'final' ? 'Final' : 'Midterm' },
+  OTHER: { get: () => TERM === 'final' ? 'midterm' : 'final' },
+});
 let gbSubject = null, atSubject = null, tAnnFilter = 'all';
 
 const missing = t => DB.teacherSubjects(t).reduce((n, s) => n + DB.sectionStudents(s.section).filter(st => typeof DB.gradeOf(st.id, s.code)[TERM] !== 'number').length, 0);
@@ -179,7 +182,7 @@ const teacherViews = {
         </div>
         <div class="stack">
           ${UI.card('Account security', `<div class="stack" style="gap:12px">
-            ${infoRow('key', 'Password', t.passwordHash ? 'Set by you' : 'Issued by the registrar')}
+            ${infoRow('key', 'Password', 'Kept securely by the sign-in service')}
             ${infoRow('shield', 'Signed in on', 'This browser')}
             <div class="sec-actions">${UI.btn('Change password', 'key', 'pwModal()')}${UI.btn('Sign out', 'logout', 'Portal.logout()', 'btn-ghost btn-danger')}</div>
           </div>`)}
@@ -205,7 +208,7 @@ function previewRow(input) {
   tr.querySelector('.rem').innerHTML = remPill(base);
 }
 
-function saveGrades() {
+async function saveGrades() {
   const rows = [...document.querySelectorAll('#gb tbody tr')];
   const parsed = rows.map(tr => [tr.dataset.id, parseGrade(tr.querySelector('input').value)]);
   if (parsed.some(([, g]) => Number.isNaN(g))) return Portal.toast('Fix the highlighted grades first (1.0 to 5.0, one decimal).');
@@ -214,7 +217,7 @@ function saveGrades() {
     g === null ? delete rec[TERM] : rec[TERM] = g;
   }
   DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: Portal.user.name, what: `saved ${TERM_LABEL.toLowerCase()} grades for ${gbSubject}` });
-  DB.save(); Portal.refresh(); Portal.toast('Grades saved. Students can now see them.');
+  if (!await DB.save()) return; Portal.refresh(); Portal.toast('Grades saved. Students can now see them.');
 }
 
 function setMark(btn) {
@@ -222,11 +225,11 @@ function setMark(btn) {
   btn.className = 'on-' + btn.dataset.k;
 }
 function markAll() { document.querySelectorAll('#at .attend-btns').forEach(g => setMark(g.querySelector('[data-k=P]'))); }
-function saveAttendance() {
+async function saveAttendance() {
   const key = atSubject + ':' + localStamp().slice(0, 10), log = {};
   document.querySelectorAll('#at tbody tr').forEach(tr => { const on = tr.querySelector('[class^=on-]'); if (on) log[tr.dataset.id] = on.dataset.k; });
   DB.data.attendanceLog[key] = log;
-  DB.save(); Portal.toast(`Attendance saved for ${Object.keys(log).length} students.`);
+  if (!await DB.save()) return; Portal.toast(`Attendance saved for ${Object.keys(log).length} students.`);
 }
 
 function postModal(pre = '') {
@@ -237,18 +240,18 @@ function postModal(pre = '') {
     <label class="field">Message<textarea id="ann-body" maxlength="600"></textarea></label>`,
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="postAnn()">Post</button>`);
 }
-function postAnn() {
+async function postAnn() {
   const title = document.getElementById('ann-title').value.trim(), body = document.getElementById('ann-body').value.trim();
   if (!title || !body) return Portal.toast('Add a title and a message.');
   const section = document.getElementById('ann-to').value;
   DB.data.announcements.unshift({ id: Date.now(), date: localStamp(), audience: 'students', section, by: Portal.user.id, author: `${Portal.user.name} · ${section}`, title, body });
-  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast('Announcement posted.');
+  if (!await DB.save()) return; Portal.closeModal(); Portal.refresh(); Portal.toast('Announcement posted.');
 }
 
 function deleteAnn(id) {
-  Portal.confirm('Delete this post?', 'Students in the section will no longer see it. This cannot be undone.', 'Delete post', () => {
+  Portal.confirm('Delete this post?', 'Students in the section will no longer see it. This cannot be undone.', 'Delete post', async () => {
     DB.data.announcements = DB.data.announcements.filter(a => a.id !== id);
-    DB.save(); Portal.refresh(); Portal.toast('Post deleted.');
+    if (!await DB.save()) return; Portal.refresh(); Portal.toast('Post deleted.');
   });
 }
 
@@ -280,7 +283,7 @@ function classModal() {
     `<button class="btn" onclick="Portal.closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveClass()">${icon('plus')} Add class</button>`);
 }
 
-function saveClass() {
+async function saveClass() {
   const t = Portal.user, v = id => document.getElementById(id).value.trim();
   const fail = msg => { document.getElementById('cl-error').innerHTML = `<div class="alert alert-danger">${icon('alert')}<span>${esc(msg)}</span></div>`; };
   const code = v('cl-code').replace(/\s+/g, ' ').toUpperCase().replace(/ (LEC|LAB)$/, (_, x) => ' ' + x[0] + x.slice(1).toLowerCase());
@@ -301,17 +304,17 @@ function saveClass() {
   if (secClash) return fail(`${row.section} already has ${secClash.code} at that time (${secClash.days.join(', ')} ${fmtTime(secClash.start)}–${fmtTime(secClash.end)}).`);
   DB.data.subjects.push(row);
   DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: t.name, what: `added ${code} for ${row.section}` });
-  DB.save(); Portal.closeModal(); Portal.refresh(); Portal.toast(`${code} added. ${row.section} students can now see it.`);
+  if (!await DB.save()) return; Portal.closeModal(); Portal.refresh(); Portal.toast(`${code} added. ${row.section} students can now see it.`);
 }
 
 function removeClass(code) {
   const t = Portal.user, s = DB.teacherSubjects(t).find(x => x.code === code && x.addedBy === t.id);
   if (!s) return;
-  Portal.confirm(`Remove ${code}?`, `It disappears from ${s.section} schedules, and any grades encoded for it are deleted. This cannot be undone.`, 'Remove class', () => {
+  Portal.confirm(`Remove ${code}?`, `It disappears from ${s.section} schedules, and any grades encoded for it are deleted. This cannot be undone.`, 'Remove class', async () => {
     DB.data.subjects = DB.data.subjects.filter(x => x !== s);
     for (const g of Object.values(DB.data.grades)) delete g[code];
     DB.data.activity.unshift({ date: localStamp().slice(0, 16).replace('T', ' '), who: t.name, what: `removed ${code} from ${s.section}` });
-    DB.save(); Portal.refresh(); Portal.toast(`${code} removed.`);
+    if (!await DB.save()) return; Portal.refresh(); Portal.toast(`${code} removed.`);
   });
 }
 
@@ -327,8 +330,6 @@ Portal.start({
   idPlaceholder: 'e.g. T-1001',
   searchHint: 'Search students, classes…',
   demo: [{ id: 'T-1001', password: 'teacher123', label: 'Computer Science · Bautista' }, { id: 'T-1002', password: 'teacher123', label: 'Architecture · Alcala' }],
-  findUser: id => DB.teacher(id),
-  async authenticate(id, pw) { const t = DB.teacher(id.toUpperCase()); return t && t.status === 'Active' && (t.passwordHash ? t.passwordHash === await hashPassword(pw) : t.password === pw) ? t : null; },
   subtitle: t => `${t.dept} · ${t.id}`,
   nav: [
     { id: 'dashboard', label: 'Dashboard', icon: 'home', section: 'Overview' },

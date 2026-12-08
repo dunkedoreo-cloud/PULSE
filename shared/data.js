@@ -1,7 +1,6 @@
 // Mock data shared by the three portals, modelled on a college: semesters, Midterm and Final grades
 // on the 1.0–5.0 scale, credit units and a units-weighted GWA.
 // shortcut: lives in localStorage with demo passwords; replace with the real database + server auth in the database step.
-const DB_KEY = 'pulse.db.v3';
 
 // Colleges and undergraduate programs, from universityofbohol.edu.ph/programs-offered (Dec 2026).
 // years = length of the program; Architecture runs to 5th Year.
@@ -68,14 +67,14 @@ const SEED = (() => {
 
   // Demo instructors (fictional), shown as "Last, First M." like the registrar's grade sheet.
   const teachers = [
-    { id: 'T-1001', password: 'teacher123', name: 'Bautista, Ramon S.', dept: 'Computer Science', advisory: 'BSCS 3A', status: 'Active' },
-    { id: 'T-1002', password: 'teacher123', name: 'Alcala, Lourdes P.', dept: 'Architecture', advisory: 'BSARCH 5A', status: 'Active' },
-    { id: 'T-1003', password: 'teacher123', name: 'Galang, Jose R.', dept: 'Mathematics', advisory: '', status: 'Active' },
-    { id: 'T-1004', password: 'teacher123', name: 'Villareal, Teresa M.', dept: 'General Education', advisory: '', status: 'Active' },
+    { id: 'T-1001', email: 'ramon.bautista@universityofbohol.edu.ph', password: 'teacher123', name: 'Bautista, Ramon S.', dept: 'Computer Science', advisory: 'BSCS 3A', status: 'Active' },
+    { id: 'T-1002', email: 'lourdes.alcala@universityofbohol.edu.ph', password: 'teacher123', name: 'Alcala, Lourdes P.', dept: 'Architecture', advisory: 'BSARCH 5A', status: 'Active' },
+    { id: 'T-1003', email: 'jose.galang@universityofbohol.edu.ph', password: 'teacher123', name: 'Galang, Jose R.', dept: 'Mathematics', advisory: '', status: 'Active' },
+    { id: 'T-1004', email: 'teresa.villareal@universityofbohol.edu.ph', password: 'teacher123', name: 'Villareal, Teresa M.', dept: 'General Education', advisory: '', status: 'Active' },
   ];
 
   const admins = [
-    { id: 'ADM-01', password: 'admin123', name: 'Elena M. Cortes', title: 'University Registrar', status: 'Active' },
+    { id: 'ADM-01', email: 'angel.mae@universityofbohol.edu.ph', password: 'admin123', name: 'Elena M. Cortes', title: 'University Registrar', status: 'Active' },
   ];
 
   const sections = {
@@ -184,7 +183,7 @@ const SEED = (() => {
 })();
 
 const DB = {
-  data: (() => { try { return JSON.parse(localStorage.getItem(DB_KEY)) || structuredClone(SEED); } catch { return structuredClone(SEED); } })(),
+  data: structuredClone(SEED), // placeholder for the self-checks below; Supa.loadPublic()/load() replace it from the database
   // Class posts belong to one section (older posts keep it in the author: "Name · Section").
   annSection: a => a.section || (a.audience === 'students' && a.author.includes(' · ') ? a.author.split(' · ').pop() : ''),
   // Announcements a user may see, newest first: students get school posts + their own section's class posts,
@@ -196,8 +195,7 @@ const DB = {
       : a.audience !== 'teachers' && (!this.annSection(a) || this.annSection(a) === u.section))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.id - a.id);
   },
-  save() { try { localStorage.setItem(DB_KEY, JSON.stringify(this.data)); } catch { /* storage blocked: changes last for this visit only */ } },
-  reset() { try { localStorage.removeItem(DB_KEY); } catch {} location.reload(); },
+  save() { return Supa.save(); }, // resolves false (and shows why) if the database refused the change
   get school() { return this.data.school; },
   get current() { return this.data.school.currentTerm; },
   termLabel(id) { return this.data.terms.find(t => t.id === id)?.label || id; },
