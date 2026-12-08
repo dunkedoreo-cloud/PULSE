@@ -153,7 +153,7 @@ function userModal() {
 }
 function nuExtra(role) {
   return role === 'Student'
-    ? `<div class="form-grid"><label class="field">Student ID<input class="input" id="nu-id" inputmode="numeric" maxlength="10" placeholder="e.g. 2026-10021"></label>
+    ? `<div class="form-grid"><label class="field">Student ID<input class="input" id="nu-id" maxlength="16" placeholder="e.g. 2026-10021 or 24-0419-773" spellcheck="false"></label>
         <label class="field">Program<select class="input" id="nu-prog" onchange="nuYears()">${PROGRAMS.map(([c, l]) => `<optgroup label="${esc(c)}">${l.map(([p]) => `<option>${esc(p)}</option>`).join('')}</optgroup>`).join('')}</select></label></div>
        <div class="form-grid"><label class="field">Year level<select class="input" id="nu-year" onchange="nuSections()"></select></label><label class="field">Section<select class="input" id="nu-sec"></select></label></div>`
     : `<div class="form-grid"><label class="field">Employee ID<input class="input" id="nu-id" placeholder="T-1004"></label><label class="field">Department<input class="input" id="nu-dept" placeholder="e.g. Filipino"></label></div>`;
@@ -173,7 +173,7 @@ function nuSections() {
 function addUser() {
   const role = document.getElementById('nu-role').value, name = document.getElementById('nu-name').value.trim(), id = document.getElementById('nu-id').value.trim().toUpperCase();
   if (!name) return Portal.toast('Enter the full name.');
-  if (role === 'Student' && !/^\d{4}-\d{5}$/.test(id)) return Portal.toast('Student ID must look like 2026-10021.');
+  if (role === 'Student' && !STUDENT_ID.test(id)) return Portal.toast(STUDENT_ID_MSG);
   if (role === 'Teacher' && !/^T-\d{3,5}$/.test(id)) return Portal.toast('Employee ID must look like T-1004.');
   if (DB.student(id) || DB.teacher(id)) return Portal.toast('That ID is already in use.');
   const pw = Math.random().toString(36).slice(2, 10);

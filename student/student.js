@@ -193,7 +193,7 @@ Portal.start({
   signinHint: 'Sign in with your university email and the password you set.',
   setup: {
     verifyLabel: 'Student ID number',
-    verifyPlaceholder: 'e.g. 2024-10137',
+    verifyPlaceholder: 'e.g. 2024-10137 or 24-0419-773',
     verifyHint: 'Only used once, to confirm the account is yours.',
     // shortcut: the student ID stands in for an emailed verification code until the database step adds real email sending.
     async create(email, lrn, pw) {
@@ -225,7 +225,7 @@ Portal.start({
         <em class="field-hint" id="prog-hint"></em></label>
       <div class="form-grid">
         <label class="field"><span>Year level</span><select class="input" name="year" required disabled><option value="">Select a program first</option></select></label>
-        <label class="field"><span>Student ID</span><input class="input" name="sid" required maxlength="10" inputmode="numeric" placeholder="2026-10021" autocomplete="off"></label>
+        <label class="field"><span>Student ID</span><input class="input" name="sid" required maxlength="16" placeholder="2026-10021" autocomplete="off" spellcheck="false"><em class="field-hint">Older IDs like 24-0419-773 work too.</em></label>
       </div>`,
     bind(form) {
       form.dept.onchange = () => {
@@ -250,7 +250,7 @@ Portal.start({
       if (!v('dept')) throw new Error('Choose your department.');
       if (!deptPrograms(v('dept')).some(([p]) => p === v('program'))) throw new Error('Choose a program from your department.');
       if (!YEAR_LEVELS.slice(0, programYears(v('program'))).includes(v('year'))) throw new Error('Choose your year level.');
-      if (!/^\d{4}-\d{5}$/.test(v('sid'))) throw new Error('Student ID must look like 2026-10021.');
+      if (!STUDENT_ID.test(v('sid'))) throw new Error(STUDENT_ID_MSG);
       if (DB.student(v('sid'))) throw new Error('That student ID already has an account. Sign in instead.');
       if (DB.studentByEmail(email)) throw new Error('That university email already has an account. Sign in instead.');
       const st = { id: v('sid'), name, age, year: v('year'), program: v('program'), college: v('dept'), section: 'To be assigned', status: 'Pending',

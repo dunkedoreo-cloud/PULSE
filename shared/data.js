@@ -33,6 +33,10 @@ const DEPARTMENTS = ['College of Business and Accountancy', 'College of Engineer
   'College of Allied Health Sciences', 'College of Physical Therapy and Occupational Therapy', 'College of Pharmacy'];
 const deptPrograms = dept => PROGRAMS.find(([c]) => c === dept)?.[1] || [];
 console.assert(DEPARTMENTS.every(d => deptPrograms(d).length) && deptPrograms('College of Pharmacy').length === 1, 'every department has programs');
+// Student IDs: groups of digits joined by dashes. Covers the current 2026-10021 and older formats like 24-0419-773.
+const STUDENT_ID = /^\d{2,4}(?:-\d{2,6}){1,3}$/;
+const STUDENT_ID_MSG = 'Student ID must be numbers separated by dashes, like 2026-10021 or 24-0419-773.';
+console.assert(['2026-10021', '24-0419-773', '2019-0042', '18-12-3456'].every(x => STUDENT_ID.test(x)) && !['202610021', '2026-', 'ab-1234', '2026--10021', '2026-10021 '].some(x => STUDENT_ID.test(x)), 'STUDENT_ID');
 const YEAR_LEVELS = ['1st Year', '2nd Year', '3rd Year', '4th Year', '5th Year'];
 const programYears = name => PROGRAMS.flatMap(([, list]) => list).find(([p]) => p === name)?.[1] || 4;
 const programCollege = name => PROGRAMS.find(([, list]) => list.some(([p]) => p === name))?.[0] || '';
