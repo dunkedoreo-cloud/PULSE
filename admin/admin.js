@@ -33,8 +33,13 @@ const adminViews = {
       </div>
       <div class="split mt">
         <div class="stack">
-          ${UI.card('Enrollment by year level', `<div class="vchart">${levels.map(([y, n, e]) => `<div title="${n} students · ${e} enrolled"><b>${n}</b><i style="height:${Math.max(n ? 6 : 2, n / max * 130)}px"><em style="height:${n ? e / n * 100 : 0}%"></em></i><span>${y.replace(' Year', '')}</span></div>`).join('')}</div>
-            <div class="chart-foot"><span class="key"><i class="k-enrolled"></i>Enrolled</span><span class="key"><i class="k-other"></i>Pending or inactive</span><span class="muted small">${levels.some(([y]) => y === '5th Year') ? '5th Year is BS Architecture only.' : `${Math.round(d.students.filter(s => s.status === 'Enrolled').length / total * 100)}% enrolled overall`}</span></div>`, UI.pill(DB.school.year, 'brand'))}
+          ${UI.card('Enrollment by year level', `<div class="ylevels">${levels.map(([y, n, e]) => `
+            <div class="yl-row${n ? '' : ' empty'}" title="${n} students · ${e} enrolled">
+              <span class="yl-name">${y}</span>
+              <div class="yl-track">${n ? `<i class="yl-on" style="width:${e / max * 100}%"></i><i class="yl-off" style="width:${(n - e) / max * 100}%"></i>` : ''}</div>
+              <span class="yl-num">${n ? `<b>${n}</b> <em>${Math.round(e / n * 100)}% enrolled</em>` : '<em>No students</em>'}</span>
+            </div>`).join('')}</div>
+            <div class="chart-foot"><span class="key"><i class="k-enrolled"></i>Enrolled</span><span class="key"><i class="k-other"></i>Pending or inactive</span><span class="muted small">${d.students.length} students in total${levels.some(([y]) => y === '5th Year') ? ' · 5th Year is BS Architecture only' : ''}</span></div>`, UI.pill(DB.school.year, 'brand'))}
           ${UI.card('Needs your attention', `<ul class="list todo">${todo.map(([ic, label, n, go]) => `<li><div class="stat-ic">${icon(ic)}</div><div class="grow"><b>${label}</b><div class="muted small">${n ? `${n} waiting` : 'All clear'}</div></div>${n ? `<button class="btn btn-sm" onclick="${go}">Review</button>` : UI.pill('Done', 'ok')}</li>`).join('')}</ul>`)}
         </div>
         ${UI.card('Recent activity', d.activity.length ? `<ul class="list activity">${d.activity.slice(0, 7).map(a => `<li><div class="avatar sm">${esc(initials(a.who))}</div><div class="grow"><b>${esc(a.who)}</b> <span>${esc(a.what)}</span><div class="muted small">${esc(fmtActivity(a.date))}</div></div></li>`).join('')}</ul>` : UI.empty('No activity yet.'))}

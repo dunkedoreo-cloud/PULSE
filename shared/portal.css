@@ -701,3 +701,18 @@ html { scroll-behavior: smooth; }
 .list.todo .stat-ic { width: 36px; height: 36px; }
 .list.activity li { align-items: flex-start; }
 .list.activity li span { color: var(--text); }
+
+/* Enrollment by year level: one row per year, enrolled + pending share of the largest year. */
+.ylevels { display: grid; gap: 6px; }
+.yl-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px; align-items: center; gap: 14px; padding: 8px 10px; border-radius: 10px; transition: background .18s ease; }
+.yl-row:hover { background: var(--maroon-50); }
+.yl-name { font-weight: 600; color: var(--ink); font-size: 13px; }
+.yl-track { display: flex; height: 12px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+.yl-track i { display: block; height: 100%; transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+.yl-on { background: linear-gradient(90deg, var(--maroon-700), var(--maroon)); }
+.yl-off { background: var(--maroon-100); }
+.yl-num { text-align: right; font-size: 13px; white-space: nowrap; }
+.yl-num b { font-family: var(--display); font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.yl-num em { font-style: normal; color: var(--muted); font-size: 12px; margin-left: 4px; }
+.yl-row.empty .yl-name { color: var(--muted); font-weight: 500; }
+@media (max-width: 767px) { .yl-row { grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; } .yl-num em { display: none; } .yl-row.empty .yl-num em { display: inline; } }
