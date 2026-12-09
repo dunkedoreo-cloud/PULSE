@@ -11,6 +11,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const Portal = {
   async start(cfg) {
     this.cfg = cfg;
+    if (ROLE === 'teacher' && 'serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(() => {}); // opens offline after one online visit
     document.title = `${cfg.title} · PULSE`;
     window.addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 4), { passive: true });
     document.body.innerHTML = '<div class="empty" style="margin-top:30vh">Loading PULSE…</div>';
@@ -298,7 +299,9 @@ const Portal = {
   refresh() { this.render(); },
   nav(open) { document.body.classList.toggle('nav-open', open); },
 
-  async logout() {
+  async logout(sure) {
+    const waiting = Object.keys(Supa.pendingAttendance()).length;
+    if (waiting && !sure) return this.confirm('Sign out with attendance not uploaded?', `${waiting} day(s) of attendance are saved on this device only. They upload the next time you sign in here with internet.`, 'Sign out', () => this.logout(true));
     this._unlisten?.(); this._unlisten = null; this.user = null;
     await Supa.signOut();
     history.replaceState(null, '', location.pathname);

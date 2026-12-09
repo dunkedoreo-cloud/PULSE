@@ -71,6 +71,14 @@ async function fetchAll(t) {
     if (r.data.length < PAGE) return out;
   }
 }
+// Offline (teacher portal): the last loaded copy and unsent attendance stay on this device.
+const SNAP = `pulse-snap-${ROLE}`, QUEUE = 'pulse-att-queue';
+const ATT = TABLES.find(t => t.name === 'attendance_log');
+// No answer from the server at all (offline, wifi without internet). Refusals from the database carry a code.
+const noNet = e => !!e && !e.code && /fetch|network|load failed|retryable/i.test(`${e.name} ${e.message}`);
+console.assert(noNet({ message: 'TypeError: Failed to fetch', code: '' }) && !noNet({ message: 'new row violates row-level security', code: '42501' }), 'noNet');
+const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
+
 const emptyData = () => ({ school: structuredClone(SEED.school), terms: [], teachers: [], admins: [], students: [], subjects: [], grades: {}, announcements: [], events: [], applications: [], activity: [], attendanceLog: {}, issued: {} });
 
 const Supa = {
@@ -92,6 +100,7 @@ const Supa = {
     res.forEach((rows, i) => TABLES[i].load(d, rows));
     DB.data = d;
     this.saved = snapshot(d);
+    this.keepSnap();
     if (typeof Portal !== 'undefined' && Portal.user) Portal.rebind(); // keep Portal.user pointing into the new DB.data
     return d;
   },
@@ -106,13 +115,31 @@ const Supa = {
 
   // Signed-in Auth user -> their roster row in this portal's table, or an error if they do not belong here.
   async enter() {
-    const { data: { user } } = await sb.auth.getUser();
+    const { data: { user }, error } = await sb.auth.getUser();
+    if (noNet(error)) return this.enterOffline();
     if (!user) return null;
-    const { data: row } = await sb.from(ROLE_TABLE).select('id, status').eq('auth_id', user.id).maybeSingle();
+    const { data: row, error: e2 } = await sb.from(ROLE_TABLE).select('id, status').eq('auth_id', user.id).maybeSingle();
+    if (noNet(e2)) return this.enterOffline();
     if (!row) { await sb.auth.signOut(); throw new Error(`This account is not a ${ROLE === 'admin' ? 'administrator' : ROLE} account. Use your own portal.`); }
     if (row.status === 'Inactive') { await sb.auth.signOut(); throw new Error('This account is inactive. Please contact the registrar.'); }
+    this.uid = user.id; this.me = row.id; this.offline = false;
     await this.load();
+    if (ROLE === 'teacher') this.flushAttendance();
     return DB.data[ROLE_TABLE].find(x => x.id === row.id);
+  },
+
+  // No internet when the teacher portal opens: carry on with the copy saved on this device at the last visit.
+  enterOffline() {
+    const snap = readJSON(SNAP), uid = JSON.parse(authStore.getItem(`pulse-auth-${ROLE}`) || 'null')?.user?.id;
+    if (ROLE !== 'teacher' || !uid || snap?.uid !== uid) throw new Error('You are offline. Connect to the internet to sign in.');
+    Object.assign(this, { uid, me: snap.me, offline: true });
+    DB.data = snap.data; this.saved = snapshot(DB.data);
+    setTimeout(() => Portal.toast('You are offline. Attendance you save stays on this device and uploads when you reconnect.'), 300);
+    return DB.data.teachers.find(x => x.id === snap.me);
+  },
+  keepSnap() {
+    if (ROLE !== 'teacher' || !this.uid) return;
+    try { localStorage.setItem(SNAP, JSON.stringify({ uid: this.uid, me: this.me, data: DB.data })); } catch {}
   },
 
   async signIn(email, password, remember) {
@@ -140,7 +167,49 @@ const Supa = {
     return data;
   },
 
-  async signOut() { await sb.auth.signOut(); },
+  async signOut() { localStorage.removeItem(SNAP); await sb.auth.signOut(); },
+
+  // Attendance saved here but not yet in the database (this teacher's only): { "<code>:<date>": { studentId: 'P' } }.
+  pendingAttendance() { return readJSON(QUEUE)?.[this.uid] || {}; },
+  // Keeps the day on this device first, then tries to upload. Returns how many days are still waiting.
+  saveAttendance(key, log) {
+    const q = readJSON(QUEUE) || {};
+    (q[this.uid] ||= {})[key] = log;
+    localStorage.setItem(QUEUE, JSON.stringify(q));
+    return this.flushAttendance();
+  },
+  flushAttendance() { return (this._flush = (this._flush || Promise.resolve()).then(() => this._sendAttendance())); },
+  async _sendAttendance() {
+    const mine = this.pendingAttendance(), sent = [];
+    if (!Object.keys(mine).length) return 0;
+    await sb.auth.getSession().catch(() => {}); // renews the sign-in if it expired while offline
+    for (const [key, log] of Object.entries(mine)) {
+      const before = DB.data.attendanceLog[key];
+      const { data, error } = await sb.from('attendance_log').upsert({ key, log }).select();
+      if (noNet(error)) break;
+      if (error || !data?.length) Portal.toast(`Attendance for ${key.replace(':', ' on ')} was not accepted: ${error?.message || 'you do not teach this class'}.`);
+      else {
+        DB.data.attendanceLog[key] = log;
+        // A changed record leaves a trail, like grades do (who and when are stamped by the database).
+        if (before && JSON.stringify(before) !== JSON.stringify(log)) sb.from('activity').insert({ date: '', who: '', what: `corrected attendance for ${key.replace(':', ' on ')}` }).then(() => {});
+      }
+      sent.push([key, JSON.stringify(log)]);
+    }
+    // Drop what was sent, unless that day was changed again while uploading.
+    const q = readJSON(QUEUE) || {}, m = q[this.uid] || {};
+    for (const [k, json] of sent) if (JSON.stringify(m[k]) === json) delete m[k];
+    if (!Object.keys(m).length) delete q[this.uid];
+    localStorage.setItem(QUEUE, JSON.stringify(q));
+    if (this.saved) this.saved.set('attendance_log', snapTable(ATT, DB.data));
+    this.keepSnap();
+    return Object.keys(m).length;
+  },
+  // Back online: upload waiting attendance, and swap the device copy for fresh data if the portal opened offline.
+  async reconnect() {
+    const left = await this.flushAttendance();
+    if (this.offline) { await this.load(); this.offline = false; }
+    return left;
+  },
 
   // Writes whatever changed in DB.data since the last load/save. Returns false (and puts the server's copy back) on failure.
   async save() {
@@ -168,9 +237,11 @@ const Supa = {
         (await Promise.all(updates.slice(i, i + 10).map(([t, r, cols]) => match(sb.from(t.name).update(cols), t, r).select()))).forEach(check);
       for (const [t, r] of deletes) check(await match(sb.from(t.name).delete(), t, r).select());
       this.saved = now;
+      this.keepSnap();
       if (inserts.length) await this.loadTables(inserts.map(([t]) => t.name)); // picks up ids and stamps the server gave new rows
       return true;
     } catch (err) {
+      if (this.offline || !navigator.onLine || noNet(err)) { Portal.toast('You are offline, so this was not saved. Only attendance can be saved without internet.'); return false; }
       Portal.toast('Not saved: ' + err.message);
       await this.load().catch(() => {});
       if (Portal.user) Portal.render(true);
